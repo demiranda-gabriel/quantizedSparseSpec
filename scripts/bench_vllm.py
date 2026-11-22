@@ -58,7 +58,12 @@ def main():
     llm = LLM(model=a.model_path or a.model, tokenizer=a.model, revision=None if a.model_path else manifest_revision(a.model), dtype="bfloat16", max_model_len=max_len,
               gpu_memory_utilization=0.88, enable_prefix_caching=True, seed=0)
     gpu = torch.cuda.get_device_name()
-    prov = Provenance(model_id=a.model, model_revision="see-hf_cache", quant_config=a.quant, engine="vllm",
+    bs = int(llm.llm_engine.vllm_config.cache_config.block_size)
+    bsp = out / "block_size.json"          # recorded separately so the frozen run_config stays comparable on resume
+    if bsp.exists() and json.loads(bsp.read_text())["block_size"] != bs:
+        raise SystemExit(f"block size changed on resume: {json.loads(bsp.read_text())} -> {bs}")
+    bsp.write_text(json.dumps({"block_size": bs}))
+    prov = Provenance(model_id=a.model, model_revision=manifest_revision(a.model), quant_config=a.quant, engine="vllm",
                       engine_version=vllm.__version__, code_commit=os.popen(
                           f"git -C {Path(__file__).resolve().parents[1]} rev-parse --short HEAD").read().strip(),
                       seed=0, sampling={"temperature": 0.0})
@@ -84,48 +89,58 @@ def main():
             if (b, L, "target") in done and (b, L, "verify_prefill_api") in done:
                 continue
             try:
-                # decode step = (t(1+N) - t(1)) / N on the same prefix-cached prompts. A pair is VALID only if every
-                # request of both calls hit the full block-aligned prefix in the cache; invalid pairs are kept in the raw
-                # dump but excluded from the medians (C2 review).
+                # decode step = (t(1+N) - t(1)) / N on the same prefix-cached prompts. Valid pair: every request of
+                # both calls hit exactly floor((L-1)/bs)*bs cached tokens. Sample until >= --repeats valid pairs (PLAN:
+                # >= 20 after warm-up) or the attempt budget runs out -> insufficient_valid_samples (C2 review).
                 torch.cuda.reset_peak_memory_stats()
-                need = (L // 16) * 16 - 16
+                need_dec = ((L - 1) // bs) * bs
                 ps = prompts(b, L, 0)
-                timed(ps, 1); timed(ps, 1 + a.decode_n)          # warm-up: prefill path + long decode path
-                pairs = []
-                for _ in range(a.repeats):
+                timed(ps, 1); timed(ps, 1 + a.decode_n)
+                pairs, attempts = [], 0
+                while sum(p_["valid"] for p_ in pairs) < a.repeats and attempts < 2 * a.repeats:
+                    attempts += 1
                     (t1, h1), (tN, hN) = timed(ps, 1), timed(ps, 1 + a.decode_n)
                     pairs.append(dict(t1_ms=t1 * 1e3, tN_ms=tN * 1e3, hits_1=h1, hits_N=hN,
-                                      valid=min(h1 + hN) >= need, decode_ms=(tN - t1) / a.decode_n * 1e3))
+                                      valid=all(h == need_dec for h in h1 + hN),
+                                      decode_ms=(tN - t1) / a.decode_n * 1e3))
                 d = sorted(p_["decode_ms"] for p_ in pairs if p_["valid"])
-                if len(d) < max(5, a.repeats // 2):
-                    print(f"INVALID b={b} L={L}: only {len(d)}/{a.repeats} pairs with full prefix-cache hits", flush=True)
-                    with open(raw_path, "a") as fh:
-                        fh.write(json.dumps(dict(b=b, L=L, status="invalid_cache", pairs=pairs)) + "\n")
-                    continue
-                recs = [TimingRecord(prov, "vllm", a.model, a.quant, "dense", b, L, a.k, "target",
-                                     statistics.median(d), d[len(d) // 10], d[-1 - len(d) // 10], len(d), gpu,
-                                     torch.cuda.max_memory_allocated() / 1e9)]
-                # prefill-API timing of k+1 new tokens over a cached prefix: includes scheduling, the prefill path and one
-                # sample, so it is labeled verify_prefill_api and is NOT the speculative verification cost. Valid only if
-                # each request hit the cached prefix.
-                vsamples = []
-                base = prompts(b, L, 0)
-                for r in range(a.repeats + 2):
-                    g = torch.Generator().manual_seed(r)
-                    ext = [{"prompt_token_ids": p["prompt_token_ids"] + torch.randint(100, vocab, (a.k + 1,),
-                            generator=g).tolist()} for p in base]
-                    tv, hv = timed(ext, 1)
-                    if r >= 2:
-                        vsamples.append(dict(ms=tv * 1e3, hits=hv, valid=min(hv) >= need))
-                v = sorted(x["ms"] for x in vsamples if x["valid"])
-                if v:
-                    recs.append(TimingRecord(prov, "vllm", a.model, a.quant, "dense", b, L, a.k, "verify_prefill_api",
-                                             statistics.median(v), v[len(v) // 10], v[-1 - len(v) // 10], len(v), gpu,
+                status = {"target": "ok" if len(d) >= a.repeats else "insufficient_valid_samples"}
+                recs = []
+                if status["target"] == "ok":
+                    recs.append(TimingRecord(prov, "vllm", a.model, a.quant, "dense", b, L, a.k, "target",
+                                             statistics.median(d), d[len(d) // 10], d[-1 - len(d) // 10], len(d), gpu,
                                              torch.cuda.max_memory_allocated() / 1e9))
+                # prefill-API timing of exactly k+1 new tokens over a cached prefix of exactly L tokens (L must be a
+                # multiple of the block size; each request must report hits == L). Labeled verify_prefill_api: it
+                # includes scheduling and one sample, and is NOT the speculative verification cost.
+                vsamples, attempts = [], 0
+                base = prompts(b, L, 0)
+                if L % bs:
+                    status["verify_prefill_api"] = f"skipped: L not a multiple of block size {bs}"
+                else:
+                    r = 0
+                    while sum(x["valid"] for x in vsamples) < a.repeats and attempts < 2 * a.repeats + 2:
+                        attempts += 1
+                        g = torch.Generator().manual_seed(r); r += 1
+                        ext = [{"prompt_token_ids": p["prompt_token_ids"] + torch.randint(100, vocab, (a.k + 1,),
+                                generator=g).tolist()} for p in base]
+                        tv, hv = timed(ext, 1)
+                        if attempts > 2:                               # first two are warm-up
+                            vsamples.append(dict(ms=tv * 1e3, hits=hv, new_prefill=[L + a.k + 1 - h for h in hv],
+                                                 valid=all(h == L for h in hv)))
+                    v = sorted(x["ms"] for x in vsamples if x["valid"])
+                    status["verify_prefill_api"] = "ok" if len(v) >= a.repeats else "insufficient_valid_samples"
+                    if status["verify_prefill_api"] == "ok":
+                        recs.append(TimingRecord(prov, "vllm", a.model, a.quant, "dense", b, L, a.k,
+                                                 "verify_prefill_api", statistics.median(v), v[len(v) // 10],
+                                                 v[-1 - len(v) // 10], len(v), gpu,
+                                                 torch.cuda.max_memory_allocated() / 1e9))
                 with open(raw_path, "a") as fh:
-                    fh.write(json.dumps(dict(b=b, L=L, status="ok", pairs=pairs, verify=vsamples)) + "\n")
-                write_jsonl(rec_path, recs)
-                print(f"b={b} L={L} decode={recs[0].latency_ms:.2f}ms verify={recs[1].latency_ms:.2f}ms", flush=True)
+                    fh.write(json.dumps(dict(b=b, L=L, block_size=bs, status=status, pairs=pairs, verify=vsamples)) + "\n")
+                if recs:
+                    write_jsonl(rec_path, recs)
+                print(f"b={b} L={L} status={status} " + " ".join(f"{r_.step}={r_.latency_ms:.2f}ms" for r_ in recs),
+                      flush=True)
             except Exception as e:  # OOM etc.: record and continue
                 print(f"FAILED b={b} L={L}: {e!r}", flush=True)
     (out / "DONE").write_text("ok\n")

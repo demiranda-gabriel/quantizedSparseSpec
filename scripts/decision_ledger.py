@@ -8,8 +8,8 @@ Missing inputs are reported as missing (never silently 0 or 1). Timings are matc
       t_S = t_T - kappa (L - B),   t_C = t_Q - kappa_Q (L - B)
 - per-round overhead o (selection + verification scores), two scenarios:
       optimistic: o = 0 (fused engine kernels);  pytorch: o = select + score from results/C/components (unfused).
-- verification v: optimistic v = 1 (memory-bound k+1-token pass ~ one decode step); the vLLM prefill-path 'verify'
-  measurement is reported separately as a pessimistic bound (it skips CUDA graphs).
+- verification v: scenario v = 1 (memory-bound k+1-token pass ~ one decode step). The vLLM prefill-API timing is not
+  used (it is not the speculative verification cost).
 E[R] from the online pilot (results/B/summary_*), pooled over MATH+AIME per round-context bucket:
 short -> L=1024, mid -> L=4096, long -> L=16384 (and 32768).
 """
@@ -41,14 +41,23 @@ def load_components(path):
     return c
 
 
-def pooled_ER(summary_dirs):
-    """(draft, bits, k, bucket) -> pooled E[R] over families (round-weighted)."""
+def pooled_ER(summary_dirs, rho, min_budget=128):
+    """(draft, bits, k, bucket) -> pooled E[R] over families (round-weighted). Only rows whose settings match the
+    scenario (sparse budget rho / min budget, single model revision) are pooled; anything else aborts."""
     acc = defaultdict(lambda: [0.0, 0])
+    revs = set()
     for sd in summary_dirs:
         rows = json.loads((Path(sd) / "E_R.json").read_text())["by_round_context"]
         for r in rows:
+            revs.add(r["model_revision"])
+            if r["draft"] != "quant" and (r["budget"] != rho or r["min_budget"] != min_budget):
+                raise SystemExit(f"E[R] row with budget {r['budget']}/{r['min_budget']} != scenario {rho}/{min_budget}")
+            if r["draft"] == "quant" and r["budget"] != 1.0:
+                raise SystemExit("quant row with budget != 1.0")
             key = (r["draft"], r["bits"], r["k"], r["bucket"])
             acc[key][0] += r["E_R"] * r["n_rounds"]; acc[key][1] += r["n_rounds"]
+    if len(revs) != 1:
+        raise SystemExit(f"mixed model revisions in E[R] inputs: {revs}")
     return {k: v[0] / v[1] for k, v in acc.items()}
 
 
@@ -62,7 +71,7 @@ def main():
     T = load_timing(FP / "results/C/vllm_bf16/timing.jsonl")
     Q = load_timing(FP / "results/C/vllm_w4g128/timing.jsonl")
     C = load_components(FP / "results/C/components/components.jsonl")
-    ER = pooled_ER(a.summaries)
+    ER = pooled_ER(a.summaries, a.rho)
 
     def kappa(tab, b):
         pts = sorted((L, v) for (bb, L, s, _k), v in tab.items() if bb == b and s == "target")
