@@ -105,8 +105,9 @@ def main():
                 path = out / "segments" / f"{sid}.json"
                 if path.exists():
                     old = json.loads(path.read_text())
-                    if old.get("trace_hash", th) != th:
-                        raise SystemExit(f"trace payload changed for existing segment {sid} ({pid}); refusing")
+                    if old.get("trace_hash") != th:   # fail closed: legacy segments must be backfilled once
+                        raise SystemExit(f"segment {sid} ({pid}) has missing/mismatched trace_hash; run "
+                                         f"scripts/backfill_trace_hash.py or remove it")
                     done += 1; continue
                 if a.time_budget_s and time.time() - t_start > a.time_budget_s:
                     print("time budget reached; resubmit to continue", flush=True); return
