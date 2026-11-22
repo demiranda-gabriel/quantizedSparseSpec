@@ -48,19 +48,23 @@ def obs_id(*parts) -> str:
 
 
 def read_jsonl_tolerant(path: Path) -> tuple[list, dict]:
-    """Complete JSON lines only; an unparseable FINAL line is treated as an in-progress write."""
+    """Newline-terminated JSON lines only (A1 commit convention): an unterminated final line is ignored even if it
+    parses, and reported as incomplete_tail."""
     rows, info = [], {"incomplete_tail": False}
-    lines = Path(path).read_text().split("\n")
+    text = Path(path).read_text()
+    lines = text.split("\n")
     complete, tail = lines[:-1], lines[-1]
-    for i, l in enumerate(complete):
+    for l in complete:
         if l.strip():
-            rows.append(json.loads(l))          # a corrupt line in the middle is a real error
+            rows.append(json.loads(l))          # a corrupt terminated line is a real error
     if tail.strip():
-        try:
-            rows.append(json.loads(tail))
-        except json.JSONDecodeError:
-            info["incomplete_tail"] = True
+        info["incomplete_tail"] = True
     return rows, info
+
+
+def trace_hash(trace: dict) -> str:
+    h = hashlib.sha1(json.dumps([trace["prompt_token_ids"], trace["output_token_ids"]]).encode())
+    return h.hexdigest()[:16]
 
 
 def file_fingerprint(path: Path) -> str:

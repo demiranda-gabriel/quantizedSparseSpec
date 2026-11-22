@@ -53,10 +53,16 @@ def main():
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
-    from qspec.runio import freeze_config, atomic_write_json, obs_id, manifest_revision, file_fingerprint
+    from qspec.runio import freeze_config, atomic_write_json, obs_id, manifest_revision, file_fingerprint, trace_hash
     out = Path(a.out)
     rev = manifest_revision(a.model)
-    cfg = dict(model=a.model, model_revision=rev, traces=str(Path(a.traces).resolve()), drafts=a.drafts,
+    parent = json.loads((Path(a.traces) / "config.json").read_text())
+    pexp = parent.get("experiment", parent)
+    if pexp.get("quant") != "bf16" or pexp.get("model") != a.model or pexp.get("model_revision") != rev:
+        raise SystemExit(f"trace source is not a BF16 {a.model}@{rev} run: {pexp.get('quant')}, {pexp.get('model')}, "
+                         f"{pexp.get('model_revision')}")
+    cfg = dict(model=a.model, model_revision=rev, traces=str(Path(a.traces).resolve()),
+               traces_config_fingerprint=file_fingerprint(Path(a.traces) / "config.json"), drafts=a.drafts,
                prefixes=a.prefixes, rounds=a.rounds, k=a.k, budget=a.budget, min_budget=a.min_budget, seed=a.seed,
                sampling=dict(temperature=0.6, top_p=0.95, top_k=20), quant_exports={})
     for dspec in a.drafts.split(","):
@@ -94,9 +100,13 @@ def main():
             for dspec in a.drafts.split(","):
                 name, _, bits = dspec.partition(":"); bits = bits or "bf16"
                 planned += 1
+                th = trace_hash(tr)
                 sid = obs_id(pid, ds, sidx, P, name, bits)
                 path = out / "segments" / f"{sid}.json"
                 if path.exists():
+                    old = json.loads(path.read_text())
+                    if old.get("trace_hash", th) != th:
+                        raise SystemExit(f"trace payload changed for existing segment {sid} ({pid}); refusing")
                     done += 1; continue
                 if a.time_budget_s and time.time() - t_start > a.time_budget_s:
                     print("time budget reached; resubmit to continue", flush=True); return
@@ -111,7 +121,7 @@ def main():
                                            sampling=sampling, gen=g, eos_ids=eos,
                                            sparse_cfg=scfg if d.sparse else None, max_rounds=a.rounds)
                 torch.cuda.synchronize(); dt = time.time() - t0
-                seg = dict(segment_id=sid, problem_id=pid, dataset=ds, sample_idx=sidx, prefix=P,
+                seg = dict(segment_id=sid, trace_hash=th, problem_id=pid, dataset=ds, sample_idx=sidx, prefix=P,
                            context_start=len(ids), draft=name, bits=bits, k=a.k,
                            budget=a.budget if d.sparse else 1.0, min_budget=a.min_budget if d.sparse else None,
                            derived_seed=seed, code_commit=commit, engine_version=transformers.__version__,
