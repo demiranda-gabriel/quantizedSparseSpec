@@ -1,5 +1,0 @@
-Metadata-Version: 2.4
-Name: qspec
-Version: 0.1.0
-Summary: Quantized sparse self-speculative decoding (6.5940 final project)
-Requires-Python: <3.13,>=3.12

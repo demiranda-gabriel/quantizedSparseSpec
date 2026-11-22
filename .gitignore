@@ -4,3 +4,4 @@ __pycache__/
 /envs/*/.venv/
 /third_party/
 /hf_cache/
+*.egg-info/
