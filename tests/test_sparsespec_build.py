@@ -67,3 +67,13 @@ def test_compile_is_refused_on_login_hosts():
         with pytest.raises(RuntimeError, match="refused"):
             assert_compute_node(hostname)
     assert_compute_node("x3004c0s1b0n0")
+
+
+def test_explicit_toolkit_carries_its_runtime_library_path(tmp_path):
+    toolkit = tmp_path / "cuda"
+    (toolkit / "include").mkdir(parents=True)
+    (toolkit / "include/cuda.h").touch()
+    env = build_environment(tmp_path, tmp_path / "native", cuda_home=toolkit)
+    assert env["CUDA_HOME"] == str(toolkit)
+    assert env["PATH"].startswith(str(toolkit / "bin") + os.pathsep)
+    assert env["LD_LIBRARY_PATH"].startswith(str(toolkit / "lib64") + os.pathsep)

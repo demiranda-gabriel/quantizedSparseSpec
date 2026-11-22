@@ -274,7 +274,7 @@ def main(backend: str, argv: list[str] | None = None) -> None:
     model_path = args.model_path
     if model_path is None:
         model_path = base_path if args.quant == "bf16" else (
-            PROJECT / "models" / args.model.split("/")[-1] / args.quant / ("packed" if backend == "vllm" else "dense"))
+            PROJECT / "models" / args.model.split("/")[-1] / args.quant / ("packed" if backend == "vllm" else "dense_bf16"))
     model_path = model_path.resolve()
     problems = select_problems(args.dataset, seed=args.seed, limit=args.problems, cache_dir=home)
     tokenizer = load_tokenizer(args.model, cache_dir=home)

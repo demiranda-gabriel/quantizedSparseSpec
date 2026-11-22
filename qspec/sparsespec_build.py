@@ -63,7 +63,11 @@ def build_environment(project: Path, prefix: Path, *, max_jobs: int = 3,
     env["CUDAHOSTCXX"] = env["CXX"]
     env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(prefix / "lib"), env.get("LD_LIBRARY_PATH")]))
     env.pop("USE_TORCH", None)
-    candidates = [cuda_home, Path(env["CUDA_HOME"]) if env.get("CUDA_HOME") else None]
+    # Torch is cu128. The NVHPC umbrella currently selects CUDA 13, whose
+    # libcudart.so.13 is absent from the wheel runtime and broke the real gate.
+    candidates = [cuda_home, Path("/soft/compilers/cudatoolkit/cuda-12.8.1"),
+                  Path("/soft/compilers/cudatoolkit/cuda-12.8.0"),
+                  Path(env["CUDA_HOME"]) if env.get("CUDA_HOME") else None]
     nvcc = shutil.which("nvcc")
     if nvcc:
         root = Path(nvcc).resolve().parent.parent
@@ -72,6 +76,7 @@ def build_environment(project: Path, prefix: Path, *, max_jobs: int = 3,
         if candidate is not None and (candidate / "include/cuda.h").is_file():
             env["CUDA_HOME"] = str(candidate.resolve())
             env["PATH"] = str(candidate / "bin") + os.pathsep + env["PATH"]
+            env["LD_LIBRARY_PATH"] = str(candidate / "lib64") + os.pathsep + env["LD_LIBRARY_PATH"]
             break
     return env
 
