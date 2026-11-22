@@ -48,8 +48,14 @@ def main():
         for line in rec_path.read_text().splitlines():
             d = json.loads(line); done.add((d["batch"], d["context_len"], d["step"]))
 
+    from qspec.runio import freeze_config, manifest_revision, file_fingerprint
+    ck = Path(a.model_path) if a.model_path else None
+    freeze_config(out, dict(model=a.model, model_revision=manifest_revision(a.model), quant=a.quant,
+                            model_path=str(ck) if ck else None,
+                            checkpoint_fingerprint=(file_fingerprint(next(ck.glob("*.safetensors"))) if ck else None),
+                            batches=a.batches, contexts=a.contexts, k=a.k, decode_n=a.decode_n, repeats=a.repeats))
     max_len = max(int(x) for x in a.contexts.split(",")) + a.decode_n + a.k + 16
-    llm = LLM(model=a.model_path or a.model, tokenizer=a.model, dtype="bfloat16", max_model_len=max_len,
+    llm = LLM(model=a.model_path or a.model, tokenizer=a.model, revision=None if a.model_path else manifest_revision(a.model), dtype="bfloat16", max_model_len=max_len,
               gpu_memory_utilization=0.88, enable_prefix_caching=True, seed=0)
     gpu = torch.cuda.get_device_name()
     prov = Provenance(model_id=a.model, model_revision="see-hf_cache", quant_config=a.quant, engine="vllm",
@@ -68,8 +74,7 @@ def main():
         torch.cuda.synchronize(); t = time.perf_counter()
         outs = llm.generate(ps, sp, use_tqdm=False)
         torch.cuda.synchronize()
-        cached = min((o.num_cached_tokens or 0) for o in outs)
-        return time.perf_counter() - t, cached
+        return time.perf_counter() - t, [int(o.num_cached_tokens or 0) for o in outs]
     raw_path = out / "raw_samples.jsonl"
 
     for L in [int(x) for x in a.contexts.split(",")]:
@@ -79,39 +84,46 @@ def main():
             if (b, L, "target") in done and (b, L, "verify_prefill_api") in done:
                 continue
             try:
-                # decode step: difference of two generations on the same (prefix-cached) prompts (C2 review fixes:
-                # >= --repeats pairs, warm-up of both paths, cache hits checked, raw samples saved)
+                # decode step = (t(1+N) - t(1)) / N on the same prefix-cached prompts. A pair is VALID only if every
+                # request of both calls hit the full block-aligned prefix in the cache; invalid pairs are kept in the raw
+                # dump but excluded from the medians (C2 review).
+                torch.cuda.reset_peak_memory_stats()
+                need = (L // 16) * 16 - 16
                 ps = prompts(b, L, 0)
                 timed(ps, 1); timed(ps, 1 + a.decode_n)          # warm-up: prefill path + long decode path
-                d, hits = [], []
+                pairs = []
                 for _ in range(a.repeats):
-                    (t1, c1), (tN, cN) = timed(ps, 1), timed(ps, 1 + a.decode_n)
-                    d.append((tN - t1) / a.decode_n * 1e3); hits.append(min(c1, cN))
-                block_aligned = (L // 16) * 16
-                if min(hits) < block_aligned - 16:
-                    print(f"WARNING b={b} L={L}: prefix cache hits {min(hits)} < {block_aligned}", flush=True)
-                ds = sorted(d)
+                    (t1, h1), (tN, hN) = timed(ps, 1), timed(ps, 1 + a.decode_n)
+                    pairs.append(dict(t1_ms=t1 * 1e3, tN_ms=tN * 1e3, hits_1=h1, hits_N=hN,
+                                      valid=min(h1 + hN) >= need, decode_ms=(tN - t1) / a.decode_n * 1e3))
+                d = sorted(p_["decode_ms"] for p_ in pairs if p_["valid"])
+                if len(d) < max(5, a.repeats // 2):
+                    print(f"INVALID b={b} L={L}: only {len(d)}/{a.repeats} pairs with full prefix-cache hits", flush=True)
+                    with open(raw_path, "a") as fh:
+                        fh.write(json.dumps(dict(b=b, L=L, status="invalid_cache", pairs=pairs)) + "\n")
+                    continue
                 recs = [TimingRecord(prov, "vllm", a.model, a.quant, "dense", b, L, a.k, "target",
-                                     statistics.median(ds), ds[len(ds) // 10], ds[-1 - len(ds) // 10], len(ds), gpu,
+                                     statistics.median(d), d[len(d) // 10], d[-1 - len(d) // 10], len(d), gpu,
                                      torch.cuda.max_memory_allocated() / 1e9)]
-                # prefill-API timing of k+1 new tokens over a cached prefix (labeled 'verify_prefill_api': includes
-                # scheduling + a non-graph prefill path + one sample; NOT the speculative verification cost)
-                v, vh = [], []
+                # prefill-API timing of k+1 new tokens over a cached prefix: includes scheduling, the prefill path and one
+                # sample, so it is labeled verify_prefill_api and is NOT the speculative verification cost. Valid only if
+                # each request hit the cached prefix.
+                vsamples = []
                 base = prompts(b, L, 0)
                 for r in range(a.repeats + 2):
                     g = torch.Generator().manual_seed(r)
                     ext = [{"prompt_token_ids": p["prompt_token_ids"] + torch.randint(100, vocab, (a.k + 1,),
                             generator=g).tolist()} for p in base]
-                    tv, cv = timed(ext, 1)
-                    if r >= 2:                                     # first two are warm-up
-                        v.append(tv * 1e3); vh.append(cv)
-                vs = sorted(v)
-                recs.append(TimingRecord(prov, "vllm", a.model, a.quant, "dense", b, L, a.k, "verify_prefill_api",
-                                         statistics.median(vs), vs[len(vs) // 10], vs[-1 - len(vs) // 10], len(vs), gpu,
-                                         torch.cuda.max_memory_allocated() / 1e9))
+                    tv, hv = timed(ext, 1)
+                    if r >= 2:
+                        vsamples.append(dict(ms=tv * 1e3, hits=hv, valid=min(hv) >= need))
+                v = sorted(x["ms"] for x in vsamples if x["valid"])
+                if v:
+                    recs.append(TimingRecord(prov, "vllm", a.model, a.quant, "dense", b, L, a.k, "verify_prefill_api",
+                                             statistics.median(v), v[len(v) // 10], v[-1 - len(v) // 10], len(v), gpu,
+                                             torch.cuda.max_memory_allocated() / 1e9))
                 with open(raw_path, "a") as fh:
-                    fh.write(json.dumps(dict(b=b, L=L, decode_ms=d, decode_cache_hits=hits, verify_ms=v,
-                                             verify_cache_hits=vh)) + "\n")
+                    fh.write(json.dumps(dict(b=b, L=L, status="ok", pairs=pairs, verify=vsamples)) + "\n")
                 write_jsonl(rec_path, recs)
                 print(f"b={b} L={L} decode={recs[0].latency_ms:.2f}ms verify={recs[1].latency_ms:.2f}ms", flush=True)
             except Exception as e:  # OOM etc.: record and continue
