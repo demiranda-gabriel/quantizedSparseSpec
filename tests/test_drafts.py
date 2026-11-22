@@ -42,8 +42,13 @@ def fresh_prefill_check(target):
 
     def check(cache, committed):
         ref = DynamicCache()
-        attach_state(target, None)
-        _logits(target, torch.tensor([committed]), ref)
+        saved = [l.self_attn.qspec_state for l in target.model.layers]
+        try:
+            attach_state(target, None)
+            _logits(target, torch.tensor([committed]), ref)
+        finally:
+            for l, st in zip(target.model.layers, saved):
+                l.self_attn.qspec_state = st
         for l in range(len(target.model.layers)):
             k1, v1 = cache.layers[l].keys, cache.layers[l].values
             k2, v2 = ref.layers[l].keys, ref.layers[l].values

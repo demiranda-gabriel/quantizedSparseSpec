@@ -10,7 +10,9 @@ Teacher-forced emulation of the online cache design on a fixed round grid:
 - selection for round r uses the target's attention probabilities of the previous round's k queries over keys
   j < s_r, averaged as in SparseSpec (per KV head, over queries x GQA heads that can see the key); round 0 is a
   dense cold start.
-The draft never builds quantized history KV. Only beta_t = sum_x min(p_t, q_t) (warped), target entropy and token
+NOTE: the fixed grid refreshes the selection every k tokens (refresh_tokens = k); the online loop refreshes after
+k proposals + 1 correction/bonus token (k+1 when all are accepted). Offline overlap is a diagnostic, not a live
+k-proposal run. The draft never builds quantized history KV. Only beta_t = sum_x min(p_t, q_t) (warped), target entropy and token
 ids are kept; logits are processed in chunks.
 """
 
@@ -98,7 +100,7 @@ def offline_attention(module, query, key, value, attention_mask, scaling=None, d
                 pr = lg.softmax(-1).reshape(Hkv, rep, n_recent, sr).sum(dim=(1, 2))   # [Hkv, sr]
                 kv_idx = torch.arange(sr, device=q.device)
                 denom = rep * torch.clamp(torch.minimum(torch.full_like(kv_idx, n_recent), sr - kv_idx), min=1)
-                sc = (pr / denom)[:, : sr - n_recent]
+                sc = (pr / denom).to(torch.float16)[:, : sr - n_recent]   # fp16 like pinned dump_logits
                 m = torch.zeros(Hkv, st.T, dtype=torch.bool, device=q.device)
                 m[:, sr - n_recent: sr] = True
                 if n_sel > 0 and sc.shape[1] > 0:

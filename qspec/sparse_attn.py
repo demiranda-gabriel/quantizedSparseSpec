@@ -116,19 +116,22 @@ def qspec_attention(module, query, key, value, attention_mask, scaling=None, dro
                                                                scale=scaling)
         return out.transpose(1, 2).contiguous(), None
     logits = torch.matmul(query.float(), k_full.float().transpose(-1, -2)) * scaling   # [b, Hq, q, k]
-    # record mode (target verification): exact probabilities are needed for PillarAttn scores
+    # record mode (target verification): the returned attention output is the SAME SDPA computation as the other
+    # modes (so the target distribution is identical across drafts); exact probabilities are computed separately,
+    # only to produce PillarAttn scores.
     qpos = torch.arange(k_len - q_len, k_len, device=query.device)[:, None]
     kpos = torch.arange(k_len, device=query.device)[None, :]
-    logits = logits.masked_fill(kpos > qpos, float("-inf"))
+    allow = (kpos <= qpos)[None, None]
+    out = torch.nn.functional.scaled_dot_product_attention(query, k_full, v_full, attn_mask=allow, scale=scaling)
+    logits = logits.masked_fill(~allow, float("-inf"))
     probs = logits.softmax(-1)
-    if True:
-        # mean probability per key over (query tokens x GQA heads) rows that can see the key (causal):
-        # SparseSpec divides by packed_qo_len = gqa * min(qo_len, kv_len - kv_idx).
-        p = probs[0].reshape(Hkv, n_rep, q_len, k_len).sum(dim=(1, 2))             # [Hkv, k]
-        kv_idx = torch.arange(k_len, device=query.device)
-        denom = n_rep * torch.clamp(torch.minimum(torch.full_like(kv_idx, q_len), k_len - kv_idx), min=1)
-        state.scores[layer] = (p / denom).to(torch.float16)
-    out = torch.matmul(probs.to(value.dtype), v_full)                                   # [b, Hq, q, d]
+    # mean probability per key over (query tokens x GQA heads) rows that can see the key (causal):
+    # SparseSpec divides by packed_qo_len = gqa * min(qo_len, kv_len - kv_idx). Rounded to float16 before top-k,
+    # exactly like the pinned dump_logits buffer (primary emulation; an fp32 selector would be a labeled ablation).
+    p = probs[0].reshape(Hkv, n_rep, q_len, k_len).sum(dim=(1, 2))             # [Hkv, k]
+    kv_idx = torch.arange(k_len, device=query.device)
+    denom = n_rep * torch.clamp(torch.minimum(torch.full_like(kv_idx, q_len), k_len - kv_idx), min=1)
+    state.scores[layer] = (p / denom).to(torch.float16)
     return out.transpose(1, 2).contiguous(), None
 
 
