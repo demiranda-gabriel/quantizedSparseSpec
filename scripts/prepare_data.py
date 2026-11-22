@@ -18,7 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from qspec.data import (DATASETS, DEFAULT_DEV_SEED, MODEL_IDS, format_prompt, hf_home,
-                        load_benchmark, load_tokenizer, math_development_split, prepared_path)
+                        load_benchmark, load_tokenizer, math_development_split, prepared_path,
+                        prompt_messages)
 
 
 def write_json(path: Path, value: object) -> None:
@@ -122,11 +123,22 @@ def check_gate(home: Path, out: Path) -> dict:
         tokenizer = load_tokenizer(model_id, cache_dir=home, offline=True)
         rendered = format_prompt(dev[0], tokenizer)
         ids = format_prompt(dev[0], tokenizer, tokenize=True)
-        if not rendered.endswith("<|im_start|>assistant\n<think>\n"):
-            raise AssertionError(f"{model_id}: prompt does not open a thinking response")
+        # These pinned Qwen3 templates enable thinking by leaving the assistant
+        # prefix open. The MODEL emits <think>; enable_thinking=False instead
+        # inserts an empty closed thinking block. Do not add our own tags.
+        disabled = tokenizer.apply_chat_template(
+            prompt_messages(dev[0]), tokenize=False,
+            add_generation_prompt=True, enable_thinking=False,
+        )
+        if not rendered.endswith("<|im_start|>assistant\n"):
+            raise AssertionError(f"{model_id}: unexpected native assistant prefix")
+        if not disabled.startswith(rendered) or "</think>" not in disabled[len(rendered):]:
+            raise AssertionError(f"{model_id}: thinking-enabled/disabled templates do not differ as expected")
         if ids != tokenizer(rendered, add_special_tokens=False)["input_ids"]:
             raise AssertionError(f"{model_id}: text/tokenized chat templates differ")
-        prompts[model_id] = {"text": rendered, "n_tokens": len(ids)}
+        prompts[model_id] = {"text": rendered, "n_tokens": len(ids),
+                            "enable_thinking": True,
+                            "disabled_thinking_suffix": disabled[len(rendered):]}
     report = {
         "gate": "PASS", "checked_utc": datetime.now(timezone.utc).isoformat(),
         "counts": counts, "unique_problem_ids": 560, "repeated_loads_equal": True,
@@ -162,6 +174,9 @@ def main() -> None:
     parser.add_argument("--verify-only", action="store_true", help="Run the real-data gate using the existing cache only")
     args = parser.parse_args()
     home = hf_home(args.cache_dir)
+    # This entry point needs tokenizers and datasets only. Avoid importing the
+    # model/CUDA stack just to inspect prompts on a memory-limited login node.
+    os.environ.setdefault("USE_TORCH", "0")
     os.environ["HF_HOME"] = str(home)
     os.environ["HF_HUB_CACHE"] = str(home / "hub")
     home.mkdir(parents=True, exist_ok=True)
