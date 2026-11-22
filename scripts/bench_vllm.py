@@ -63,42 +63,55 @@ def main():
         return [{"prompt_token_ids": torch.randint(100, vocab, (L,), generator=g).tolist()} for _ in range(b)]
 
     def timed(ps, n_out):
+        """Returns (seconds, min cached prompt tokens over the batch)."""
         sp = SamplingParams(temperature=0.0, max_tokens=n_out, ignore_eos=True)
         torch.cuda.synchronize(); t = time.perf_counter()
-        llm.generate(ps, sp, use_tqdm=False)
+        outs = llm.generate(ps, sp, use_tqdm=False)
         torch.cuda.synchronize()
-        return time.perf_counter() - t
+        cached = min((o.num_cached_tokens or 0) for o in outs)
+        return time.perf_counter() - t, cached
+    raw_path = out / "raw_samples.jsonl"
 
     for L in [int(x) for x in a.contexts.split(",")]:
         for b in [int(x) for x in a.batches.split(",")]:
             if not memory_feasible(shape, b, L + a.decode_n):
                 print(f"skip infeasible b={b} L={L}"); continue
-            if (b, L, "target") in done and (b, L, "verify") in done:
+            if (b, L, "target") in done and (b, L, "verify_prefill_api") in done:
                 continue
             try:
-                # decode step: difference of two generations on the same (prefix-cached) prompts
+                # decode step: difference of two generations on the same (prefix-cached) prompts (C2 review fixes:
+                # >= --repeats pairs, warm-up of both paths, cache hits checked, raw samples saved)
                 ps = prompts(b, L, 0)
-                timed(ps, 1)  # warm-up + populate prefix cache
-                d = []
-                for _ in range(max(3, a.repeats // 4)):
-                    t1 = timed(ps, 1); tN = timed(ps, 1 + a.decode_n)
-                    d.append((tN - t1) / a.decode_n * 1e3)
-                d.sort()
+                timed(ps, 1); timed(ps, 1 + a.decode_n)          # warm-up: prefill path + long decode path
+                d, hits = [], []
+                for _ in range(a.repeats):
+                    (t1, c1), (tN, cN) = timed(ps, 1), timed(ps, 1 + a.decode_n)
+                    d.append((tN - t1) / a.decode_n * 1e3); hits.append(min(c1, cN))
+                block_aligned = (L // 16) * 16
+                if min(hits) < block_aligned - 16:
+                    print(f"WARNING b={b} L={L}: prefix cache hits {min(hits)} < {block_aligned}", flush=True)
+                ds = sorted(d)
                 recs = [TimingRecord(prov, "vllm", a.model, a.quant, "dense", b, L, a.k, "target",
-                                     statistics.median(d), d[len(d) // 10], d[-1 - len(d) // 10], len(d), gpu,
+                                     statistics.median(ds), ds[len(ds) // 10], ds[-1 - len(ds) // 10], len(ds), gpu,
                                      torch.cuda.max_memory_allocated() / 1e9)]
-                # verification of k+1 new tokens over a cached prefix of length L
-                v = []
+                # prefill-API timing of k+1 new tokens over a cached prefix (labeled 'verify_prefill_api': includes
+                # scheduling + a non-graph prefill path + one sample; NOT the speculative verification cost)
+                v, vh = [], []
                 base = prompts(b, L, 0)
-                for r in range(a.repeats):
+                for r in range(a.repeats + 2):
                     g = torch.Generator().manual_seed(r)
                     ext = [{"prompt_token_ids": p["prompt_token_ids"] + torch.randint(100, vocab, (a.k + 1,),
                             generator=g).tolist()} for p in base]
-                    v.append(timed(ext, 1) * 1e3)
-                v.sort()
-                recs.append(TimingRecord(prov, "vllm", a.model, a.quant, "dense", b, L, a.k, "verify",
-                                         statistics.median(v), v[len(v) // 10], v[-1 - len(v) // 10], len(v), gpu,
+                    tv, cv = timed(ext, 1)
+                    if r >= 2:                                     # first two are warm-up
+                        v.append(tv * 1e3); vh.append(cv)
+                vs = sorted(v)
+                recs.append(TimingRecord(prov, "vllm", a.model, a.quant, "dense", b, L, a.k, "verify_prefill_api",
+                                         statistics.median(vs), vs[len(vs) // 10], vs[-1 - len(vs) // 10], len(vs), gpu,
                                          torch.cuda.max_memory_allocated() / 1e9))
+                with open(raw_path, "a") as fh:
+                    fh.write(json.dumps(dict(b=b, L=L, decode_ms=d, decode_cache_hits=hits, verify_ms=v,
+                                             verify_cache_hits=vh)) + "\n")
                 write_jsonl(rec_path, recs)
                 print(f"b={b} L={L} decode={recs[0].latency_ms:.2f}ms verify={recs[1].latency_ms:.2f}ms", flush=True)
             except Exception as e:  # OOM etc.: record and continue
