@@ -1,0 +1,120 @@
+"""CPU-safe D1 source checks, native-prefix staging, and build environment."""
+
+from __future__ import annotations
+
+import importlib.metadata
+import os
+import shutil
+import socket
+import subprocess
+from pathlib import Path
+
+PINS = {
+    "SparseSpec": "5c9616c9af109ecec0fdf193221d3f5be6f05922",
+    "flashinfer-ai": "fd1c44a4f76431e019f796ba561c786edf5e8e7f",
+    "SparseSpec/3rdparty/raft": "c12777506b609275681b95fb147d8625fc452345",
+}
+
+
+def source_revisions(third_party: Path) -> dict[str, str]:
+    result = {}
+    for name, expected in PINS.items():
+        actual = subprocess.check_output(
+            ["git", "-C", str(third_party / name), "rev-parse", "HEAD"], text=True).strip()
+        if actual != expected:
+            raise ValueError(f"{name}: expected {expected}, found {actual}")
+        result[name] = actual
+    for header in [third_party / "flashinfer-ai/3rdparty/cutlass/include/cutlass/cutlass.h",
+                   third_party / "flashinfer-ai/3rdparty/spdlog/include/spdlog/spdlog.h",
+                   third_party / "SparseSpec/3rdparty/raft/cpp/include/raft/matrix/detail/select_k.cuh"]:
+        if not header.is_file():
+            raise FileNotFoundError(f"Missing initialized submodule header: {header}")
+    return result
+
+
+def assert_compute_node(hostname: str | None = None) -> None:
+    host = hostname or socket.gethostname()
+    if "login" in host.lower():
+        raise RuntimeError(f"CUDA build refused on login host {host}; use the hqb GPU command")
+
+
+def build_environment(project: Path, prefix: Path, *, max_jobs: int = 3,
+                      cuda_home: Path | None = None) -> dict[str, str]:
+    if not 1 <= max_jobs <= 3:
+        raise ValueError("D1 must use 1–3 CPUs under the current GPU-lane protocol")
+    env = dict(os.environ)
+    cache = project / "build_cache" / "sparsespec"
+    env.update(TORCH_CUDA_ARCH_LIST="8.0", MAX_JOBS=str(max_jobs),
+               CMAKE_BUILD_PARALLEL_LEVEL=str(max_jobs), OMP_NUM_THREADS=str(max_jobs),
+               OPENBLAS_NUM_THREADS=str(max_jobs), HF_HOME=str(project / "hf_cache"),
+               HF_HUB_OFFLINE="1", HF_DATASETS_OFFLINE="1", WANDB_MODE="disabled",
+               FLASHINFER_WORKSPACE_BASE=str(cache), TORCH_EXTENSIONS_DIR=str(cache / "torch"),
+               CUDA_CACHE_PATH=str(cache / "cuda"), UV_CACHE_DIR=str(cache / "uv"),
+               INSTALL_PREFIX=str(prefix), TOKENIZERS_PARALLELISM="false")
+    env["PYTHONPATH"] = os.pathsep.join([str(project / "code"), str(project / "code/third_party/SparseSpec")])
+    env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(prefix / "lib"), env.get("LD_LIBRARY_PATH")]))
+    env.pop("USE_TORCH", None)
+    candidates = [cuda_home, Path(env["CUDA_HOME"]) if env.get("CUDA_HOME") else None]
+    nvcc = shutil.which("nvcc")
+    if nvcc:
+        root = Path(nvcc).resolve().parent.parent
+        candidates += [root, root.parent / "cuda"]
+    for candidate in candidates:
+        if candidate is not None and (candidate / "include/cuda.h").is_file():
+            env["CUDA_HOME"] = str(candidate.resolve())
+            env["PATH"] = str(candidate / "bin") + os.pathsep + env["PATH"]
+            break
+    return env
+
+
+def _link(source: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists() or target.is_symlink():
+        if target.resolve() != source.resolve():
+            raise ValueError(f"Refusing to overwrite native-prefix entry: {target}")
+        return
+    target.symlink_to(source.resolve(), target_is_directory=source.is_dir())
+
+
+def installed_native_files() -> dict[str, list[Path]]:
+    result = {}
+    for name in ("librmm-cu12", "rapids-logger"):
+        package = importlib.metadata.distribution(name)
+        # Preserve shared-library alias filenames (SONAME symlinks), not only
+        # their resolved targets; the dynamic loader may need both names.
+        result[name] = [Path(package.locate_file(path)).absolute() for path in package.files or []]
+    return result
+
+
+def stage_native(prefix: Path, raft: Path, packages: dict[str, list[Path]]) -> dict:
+    """Expose actual wheel headers/libs in the prefix expected by upstream JIT.
+
+    No CMake fetches, dummy libraries, source edits, or compilation. Inputs remain
+    owned by their source checkout/package; the prefix contains only symlinks.
+    """
+    _link(raft / "cpp/include/raft", prefix / "include/raft")
+    for files in packages.values():
+        includes = set()
+        for path in files:
+            if not path.is_file():
+                continue
+            for parent in path.parents:
+                if parent.name == "include":
+                    includes.add(parent)
+                    break
+            if ".so" in path.name:
+                _link(path, prefix / "lib" / path.name)
+        for include in sorted(includes):
+            for child in include.iterdir():
+                _link(child, prefix / "include" / child.name)
+    unversioned = prefix / "lib/librmm.so"
+    if not unversioned.is_file():
+        versions = sorted((prefix / "lib").glob("librmm.so.*"))
+        if versions:
+            _link(versions[-1], unversioned)
+    for needed in [prefix / "include/raft/matrix/detail/select_k.cuh",
+                   prefix / "include/rmm/device_uvector.hpp", unversioned]:
+        if not needed.is_file():
+            raise FileNotFoundError(f"Native prefix incomplete: {needed}")
+    return {"prefix": str(prefix), "raft_header": str((prefix / "include/raft").resolve()),
+            "rmm_library": str(unversioned.resolve())}

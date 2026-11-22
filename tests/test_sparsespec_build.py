@@ -1,0 +1,63 @@
+import os
+from pathlib import Path
+
+import pytest
+
+from qspec.sparsespec_build import assert_compute_node, build_environment, stage_native
+
+
+def test_native_prefix_stages_real_headers_and_versioned_library_without_overwriting(tmp_path):
+    raft = tmp_path / "raft"
+    header = raft / "cpp/include/raft/matrix/detail/select_k.cuh"
+    header.parent.mkdir(parents=True)
+    header.write_text("// raft")
+    wheel = tmp_path / "wheel"
+    rmm = wheel / "librmm/include/rmm/device_uvector.hpp"
+    lib = wheel / "librmm/lib64/librmm.so.25.10"
+    logger = wheel / "rapids_logger/include/rapids_logger/logger.hpp"
+    for path in [rmm, lib, logger]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("test artifact; never loaded")
+    alias = lib.parent / "librmm.so.25"
+    alias.symlink_to(lib)
+    packages = {"librmm-cu12": [rmm, lib, alias], "rapids-logger": [logger]}
+    prefix = tmp_path / "prefix"
+    first = stage_native(prefix, raft, packages)
+    assert stage_native(prefix, raft, packages) == first
+    assert (prefix / "include/rmm/device_uvector.hpp").read_text() == "test artifact; never loaded"
+    assert (prefix / "include/raft").is_symlink()
+    assert (prefix / "lib/librmm.so").resolve() == lib
+    assert (prefix / "lib/librmm.so.25").is_file()
+    (prefix / "include/rmm").unlink()
+    (prefix / "include/rmm").mkdir()
+    with pytest.raises(ValueError, match="Refusing to overwrite"):
+        stage_native(prefix, raft, packages)
+
+
+def test_missing_real_rmm_is_not_satisfied_by_a_dummy_link(tmp_path):
+    raft = tmp_path / "raft"
+    (raft / "cpp/include/raft/matrix/detail").mkdir(parents=True)
+    (raft / "cpp/include/raft/matrix/detail/select_k.cuh").write_text("// header")
+    with pytest.raises(FileNotFoundError, match="incomplete"):
+        stage_native(tmp_path / "prefix", raft, {})
+    assert not (tmp_path / "prefix/lib/librmm.so").exists()
+
+
+def test_build_env_is_sm80_cpu_bounded_and_keeps_home(monkeypatch, tmp_path):
+    before = os.environ.get("HOME")
+    monkeypatch.setenv("USE_TORCH", "0")
+    env = build_environment(tmp_path, tmp_path / "native", max_jobs=3)
+    assert env["TORCH_CUDA_ARCH_LIST"] == "8.0" and env["MAX_JOBS"] == "3"
+    assert env.get("HOME") == before and os.environ.get("HOME") == before
+    assert env["HF_HUB_OFFLINE"] == env["HF_DATASETS_OFFLINE"] == "1"
+    assert "USE_TORCH" not in env
+    assert str(tmp_path / "native/lib") in env["LD_LIBRARY_PATH"]
+    with pytest.raises(ValueError, match="1–3"):
+        build_environment(tmp_path, tmp_path / "native", max_jobs=8)
+
+
+def test_compile_is_refused_on_login_hosts():
+    for hostname in ["polaris-login-04", "POLARIS-LOGIN-01.alcf.anl.gov"]:
+        with pytest.raises(RuntimeError, match="refused"):
+            assert_compute_node(hostname)
+    assert_compute_node("x3004c0s1b0n0")
