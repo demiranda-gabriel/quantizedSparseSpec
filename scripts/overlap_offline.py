@@ -57,7 +57,7 @@ def main():
             else:
                 if bits not in qms:
                     from qspec.drafts import load_dense_quant
-                    qms[bits] = load_dense_quant(Path(a.models_dir) / a.model.split("/")[-1] / bits / "dense", a.model)
+                    qms[bits] = load_dense_quant(Path(a.models_dir) / a.model.split("/")[-1] / bits / "dense_bf16", a.model)
                 dm = qms[bits]
             cfg = OfflineCfg(k=a.k, sparse=name != "quant", budget_ratio=a.budget, num_min_budget=a.min_budget)
             r = overlap_along_trace(target, dm, ids, P, cfg, Sampling())

@@ -62,7 +62,7 @@ def main():
 
     def qmodel(bits):
         if bits not in quant_models:
-            path = Path(a.models_dir) / a.model.split("/")[-1] / bits / "dense"
+            path = Path(a.models_dir) / a.model.split("/")[-1] / bits / "dense_bf16"
             from qspec.drafts import load_dense_quant
             quant_models[bits] = load_dense_quant(path, a.model)
         return quant_models[bits]

@@ -183,4 +183,4 @@ def load_dense_quant(path, base_model: str, device="cuda"):
     cfg = AutoConfig.from_pretrained(base_model)
     if hasattr(cfg, "quantization_config"):
         delattr(cfg, "quantization_config")
-    return AutoModelForCausalLM.from_pretrained(path, config=cfg, dtype=torch.bfloat16, device_map=device).eval()
+    return AutoModelForCausalLM.from_pretrained(path, config=cfg, dtype=torch.bfloat16).to(device).eval()

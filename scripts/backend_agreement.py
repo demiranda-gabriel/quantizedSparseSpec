@@ -43,14 +43,14 @@ def main():
 
     mdir = FP / "models" / a.model.split("/")[-1] / a.pair
     vllm_path = a.model if a.pair == "bf16" else str(mdir / "packed")
-    hf_path = a.model if a.pair == "bf16" else str(mdir / "dense")
+    hf_path = a.model if a.pair == "bf16" else str(mdir / "dense_bf16")
 
     llm = LLM(model=vllm_path, dtype="bfloat16", max_model_len=4096, gpu_memory_utilization=0.45,
               max_logprobs=a.top, seed=0, enforce_eager=True)
     sp = SamplingParams(max_tokens=1, prompt_logprobs=a.top, temperature=1.0)
     vouts = llm.generate([{"prompt_token_ids": p} for p in prompts], sp, use_tqdm=False)
     if a.pair == "bf16":
-        hf = AutoModelForCausalLM.from_pretrained(hf_path, dtype=torch.bfloat16, device_map="cuda").eval()
+        hf = AutoModelForCausalLM.from_pretrained(hf_path, dtype=torch.bfloat16).to("cuda").eval()
     else:
         from qspec.drafts import load_dense_quant
         hf = load_dense_quant(hf_path, a.model)
@@ -63,7 +63,13 @@ def main():
         phw = warp_probs(logits, 0.6, 20, 0.95).cpu()
         for pos in range(1, len(p)):            # vLLM prompt_logprobs[pos] = dist of token pos given prefix < pos
             d = vo.prompt_logprobs[pos]
-            if d is None:
+            if isinstance(d, list):          # some vLLM versions wrap one position's dict(s) in a list
+                merged = {}
+                for e in d:
+                    if isinstance(e, dict):
+                        merged.update(e)
+                d = merged or None
+            if not d:
                 continue
             ids = torch.tensor(list(d.keys()))
             pv = torch.tensor([d[i].logprob for i in d]).exp()
