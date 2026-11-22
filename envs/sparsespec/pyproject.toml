@@ -9,6 +9,7 @@ dependencies = [
     "datasets==3.0.1",
     "numpy",
     "scipy",
+    "math-verify[antlr4_13_2]==0.9.0",
     "numba",
     "tabulate",
     "wandb",
