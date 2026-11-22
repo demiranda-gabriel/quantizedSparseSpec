@@ -113,13 +113,55 @@ def installed_native_files() -> dict[str, list[Path]]:
     return result
 
 
+def stage_raft_headers(prefix: Path, raft: Path, templates: list[Path]) -> dict:
+    source = raft / "cpp/include/raft"
+    target = prefix / "include/raft"
+    # RAFT's CMake invokes rapids_logger.create_logger_macros(RAFT,
+    # "raft::default_logger()", ...). Reproduce those two substitutions from
+    # the installed official template, without configuring/fetching all RAFT.
+    needs_generated = (source / "core/logger.hpp").is_file() and not (source / "core/logger_macros.hpp").is_file()
+    if not needs_generated:
+        _link(source, target)
+        return {"raft_source": str(source.resolve()), "generated_logger_macros": None}
+    if len(templates) != 1:
+        raise FileNotFoundError("Expected one installed rapids_logger logger_macros.hpp.in template")
+    template = templates[0]
+    rendered = template.read_text().replace("@_RAPIDS_LOGGER_MACRO_PREFIX@", "RAFT").replace(
+        "@_RAPIDS_LOGGER_DEFAULT_LOGGER@", "raft::default_logger()")
+    if re.search(r"@[A-Za-z_][A-Za-z_0-9]*@", rendered):
+        raise ValueError("Unresolved variable in official logger template")
+    if target.is_symlink():
+        if target.resolve() != source.resolve():
+            raise ValueError(f"Unexpected RAFT prefix link: {target}")
+        target.unlink()
+    target.mkdir(parents=True, exist_ok=True)
+    for child in source.iterdir():
+        if child.name != "core":
+            _link(child, target / child.name)
+    core = target / "core"
+    core.mkdir(exist_ok=True)
+    for child in (source / "core").iterdir():
+        _link(child, core / child.name)
+    generated = core / "logger_macros.hpp"
+    if generated.is_symlink():
+        raise ValueError("Generated header must live in build overlay, not upstream")
+    temporary = generated.with_suffix(".hpp.tmp")
+    temporary.write_text(rendered)
+    temporary.replace(generated)
+    return {"raft_source": str(source.resolve()), "generated_logger_macros": str(generated),
+            "logger_template": str(template)}
+
+
 def stage_native(prefix: Path, raft: Path, packages: dict[str, list[Path]]) -> dict:
     """Expose actual wheel headers/libs in the prefix expected by upstream JIT.
 
     No CMake fetches, dummy libraries, source edits, or compilation. Inputs remain
-    owned by their source checkout/package; the prefix contains only symlinks.
+    owned by their checkout/package; an overlay adds only the logger header
+    generated from the official installed template, alongside source symlinks.
     """
-    _link(raft / "cpp/include/raft", prefix / "include/raft")
+    templates = [path for files in packages.values() for path in files
+                 if path.name == "logger_macros.hpp.in" and path.is_file()]
+    raft_report = stage_raft_headers(prefix, raft, templates)
     public_namespaces = {"rmm", "rapids", "rapids_logger", "nvtx3"}
     nested_includes = set()
     for files in packages.values():
@@ -157,4 +199,4 @@ def stage_native(prefix: Path, raft: Path, packages: dict[str, list[Path]]) -> d
         if not needed.is_file():
             raise FileNotFoundError(f"Native prefix incomplete: {needed}")
     return {"prefix": str(prefix), "raft_header": str((prefix / "include/raft").resolve()),
-            "rmm_library": str(unversioned.resolve()), "removed_flattened_headers": sorted(removed)}
+            "rmm_library": str(unversioned.resolve()), "removed_flattened_headers": sorted(removed), **raft_report}
