@@ -120,20 +120,33 @@ def stage_native(prefix: Path, raft: Path, packages: dict[str, list[Path]]) -> d
     owned by their source checkout/package; the prefix contains only symlinks.
     """
     _link(raft / "cpp/include/raft", prefix / "include/raft")
+    public_namespaces = {"rmm", "rapids", "rapids_logger", "nvtx3"}
+    nested_includes = set()
     for files in packages.values():
         includes = set()
         for path in files:
             if not path.is_file():
                 continue
+            # RMM vendors libcudacxx under include/rapids/.../libcxx/include.
+            # The nearest directory named include is NOT the public include
+            # root: flattening it shadows host headers such as <cmath>.
             for parent in path.parents:
                 if parent.name == "include":
-                    includes.add(parent)
-                    break
+                    if any((parent / name).is_dir() for name in public_namespaces):
+                        includes.add(parent)
+                    else:
+                        nested_includes.add(parent)
             if ".so" in path.name:
                 _link(path, prefix / "lib" / path.name)
         for include in sorted(includes):
             for child in include.iterdir():
-                _link(child, prefix / "include" / child.name)
+                if child.name in public_namespaces:
+                    _link(child, prefix / "include" / child.name)
+    removed = []
+    for child in (prefix / "include").iterdir():
+        if child.is_symlink() and child.resolve().parent in nested_includes:
+            removed.append(child.name)
+            child.unlink()  # only our flattened wheel-header links; never the source files
     unversioned = prefix / "lib/librmm.so"
     if not unversioned.is_file():
         versions = sorted((prefix / "lib").glob("librmm.so.*"))
@@ -144,4 +157,4 @@ def stage_native(prefix: Path, raft: Path, packages: dict[str, list[Path]]) -> d
         if not needed.is_file():
             raise FileNotFoundError(f"Native prefix incomplete: {needed}")
     return {"prefix": str(prefix), "raft_header": str((prefix / "include/raft").resolve()),
-            "rmm_library": str(unversioned.resolve())}
+            "rmm_library": str(unversioned.resolve()), "removed_flattened_headers": sorted(removed)}

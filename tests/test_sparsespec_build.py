@@ -90,3 +90,25 @@ def test_cuda_major_must_match_torch_before_jit(tmp_path):
     header.write_text("#define CUDA_VERSION 13000\n")
     with pytest.raises(RuntimeError, match="major mismatch"):
         assert_cuda_major("12.8", tmp_path)
+
+
+def test_vendored_standard_headers_are_not_flattened_and_legacy_links_are_repaired(tmp_path):
+    raft = tmp_path / "raft"
+    (raft / "cpp/include/raft/matrix/detail").mkdir(parents=True)
+    (raft / "cpp/include/raft/matrix/detail/select_k.cuh").touch()
+    root = tmp_path / "wheel/include"
+    rmm = root / "rmm/device_uvector.hpp"
+    cmath = root / "rapids/cuda/std/detail/libcxx/include/cmath"
+    lib = tmp_path / "wheel/lib/librmm.so.25"
+    for path in (rmm, cmath, lib):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    prefix = tmp_path / "native"
+    (prefix / "include").mkdir(parents=True)
+    (prefix / "include/cmath").symlink_to(cmath)
+    report = stage_native(prefix, raft, {"librmm-cu12": [rmm, cmath, lib]})
+    assert report["removed_flattened_headers"] == ["cmath"]
+    assert not (prefix / "include/cmath").exists()
+    assert (prefix / "include/rapids/cuda/std/detail/libcxx/include/cmath").is_file()
+    assert cmath.is_file()
+    assert stage_native(prefix, raft, {"librmm-cu12": [rmm, cmath, lib]})["removed_flattened_headers"] == []
