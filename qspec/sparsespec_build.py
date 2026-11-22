@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -65,8 +66,8 @@ def build_environment(project: Path, prefix: Path, *, max_jobs: int = 3,
     env.pop("USE_TORCH", None)
     # Torch is cu128. The NVHPC umbrella currently selects CUDA 13, whose
     # libcudart.so.13 is absent from the wheel runtime and broke the real gate.
-    candidates = [cuda_home, Path("/soft/compilers/cudatoolkit/cuda-12.8.1"),
-                  Path("/soft/compilers/cudatoolkit/cuda-12.8.0"),
+    candidates = [cuda_home, Path("/soft/compilers/cudatoolkit/cuda-12.8.0"),
+                  Path("/soft/compilers/cudatoolkit/cuda-12.8.1"),
                   Path(env["CUDA_HOME"]) if env.get("CUDA_HOME") else None]
     nvcc = shutil.which("nvcc")
     if nvcc:
@@ -79,6 +80,18 @@ def build_environment(project: Path, prefix: Path, *, max_jobs: int = 3,
             env["LD_LIBRARY_PATH"] = str(candidate / "lib64") + os.pathsep + env["LD_LIBRARY_PATH"]
             break
     return env
+
+
+def assert_cuda_major(torch_cuda: str | None, toolkit: Path) -> None:
+    """Refuse an incompatible compiler/runtime before a JIT build can occur."""
+    header = (toolkit / "include/cuda.h").read_text()
+    match = re.search(r"^#define\s+CUDA_VERSION\s+(\d+)", header, re.MULTILINE)
+    if not match or not torch_cuda:
+        raise RuntimeError("Cannot establish CUDA toolkit and Torch runtime versions")
+    compiler_major = int(match[1]) // 1000
+    runtime_major = int(torch_cuda.split(".")[0])
+    if compiler_major != runtime_major:
+        raise RuntimeError(f"CUDA major mismatch: toolkit {compiler_major}, Torch runtime {torch_cuda}")
 
 
 def _link(source: Path, target: Path) -> None:

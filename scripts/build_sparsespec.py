@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qspec.sparsespec_build import assert_compute_node, build_environment, source_revisions
+from qspec.sparsespec_build import assert_compute_node, assert_cuda_major, build_environment, source_revisions
 
 PROJECT = Path(__file__).resolve().parents[2]
 
@@ -54,6 +54,10 @@ def main():
         raise RuntimeError("CUDA toolkit headers not found; load the compute-node CUDA module or pass --cuda-home")
     (args.out / "DONE").unlink(missing_ok=True)
     try:
+        runtime_cuda = subprocess.check_output(
+            [str(python), "-c", "import torch; print(torch.version.cuda)"],
+            env=env, text=True).strip()
+        assert_cuda_major(runtime_cuda, Path(env["CUDA_HOME"]))
         for index, command in enumerate(steps, start=1):
             print(f"D1 step {index}: {command}", flush=True)
             with (args.out / f"step{index}.log").open("a") as log:

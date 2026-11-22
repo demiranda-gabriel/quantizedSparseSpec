@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from qspec.sparsespec_build import assert_compute_node, build_environment, stage_native
+from qspec.sparsespec_build import assert_compute_node, assert_cuda_major, build_environment, stage_native
 
 
 def test_native_prefix_stages_real_headers_and_versioned_library_without_overwriting(tmp_path):
@@ -77,3 +77,16 @@ def test_explicit_toolkit_carries_its_runtime_library_path(tmp_path):
     assert env["CUDA_HOME"] == str(toolkit)
     assert env["PATH"].startswith(str(toolkit / "bin") + os.pathsep)
     assert env["LD_LIBRARY_PATH"].startswith(str(toolkit / "lib64") + os.pathsep)
+
+
+def test_cuda_major_must_match_torch_before_jit(tmp_path):
+    (tmp_path / "include").mkdir()
+    header = tmp_path / "include/cuda.h"
+    header.write_text("#define CUDA_VERSION 12080\n")
+    assert_cuda_major("12.8", tmp_path)
+    assert_cuda_major("12.9", tmp_path)
+    with pytest.raises(RuntimeError, match="Cannot establish"):
+        assert_cuda_major(None, tmp_path)
+    header.write_text("#define CUDA_VERSION 13000\n")
+    with pytest.raises(RuntimeError, match="major mismatch"):
+        assert_cuda_major("12.8", tmp_path)

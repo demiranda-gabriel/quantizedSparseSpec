@@ -10,7 +10,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from qspec.generation import atomic_json, split_token_counts
 from qspec.grade import grade_answer
-from qspec.sparsespec_build import assert_compute_node, source_revisions
+from qspec.sparsespec_build import assert_compute_node, assert_cuda_major, source_revisions
 from qspec.sparsespec_check import MODEL, fingerprint
 from qspec.data import load_tokenizer
 
@@ -30,6 +30,8 @@ def main():
     if source_revisions(project/'code/third_party') != cfg['source_revisions']:
         raise ValueError('Source revision changed')
     import torch
+    import os
+    assert_cuda_major(torch.version.cuda, Path(os.environ['CUDA_HOME']))
     if not torch.cuda.is_available() or torch.cuda.get_device_capability() != (8,0):
         raise RuntimeError('D2 requires an allocated A100')
     import flashinfer
