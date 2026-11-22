@@ -180,7 +180,8 @@ def load_dense_quant(path, base_model: str, device="cuda"):
     metadata in the export cannot activate compression hooks (Codex T0.4 review)."""
     import torch
     from transformers import AutoConfig, AutoModelForCausalLM
-    cfg = AutoConfig.from_pretrained(base_model)
+    from .runio import manifest_revision
+    cfg = AutoConfig.from_pretrained(base_model, revision=manifest_revision(base_model))
     if hasattr(cfg, "quantization_config"):
         delattr(cfg, "quantization_config")
     return AutoModelForCausalLM.from_pretrained(path, config=cfg, dtype=torch.bfloat16).to(device).eval()
