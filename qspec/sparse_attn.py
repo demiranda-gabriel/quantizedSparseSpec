@@ -6,7 +6,8 @@ Semantics mirror the pinned SparseSpec code (commit 5c9616c):
   (query tokens x GQA heads) rows that can see each key.
 - Budget (serve/request/kv_cache_ptr/pillar.py, get_select_metadata):
     token_budget = min(L, max(num_min_budget=128, ceil(L * budget_ratio=0.05)))
-    n_recent = num_accepted + 1   (tokens committed by the last verification; always loaded)
+    n_recent = (num_accepted + 1) + 1  (SpecScheduler passes the round's output-token count, incl. the
+                                        correction/bonus; get_select_metadata adds 1; always loaded)
     n_selected = max(0, token_budget - n_recent), chosen by top-k score among the other history positions.
   The draft attends to selected + recent history + the tokens it generates in the current round.
 - Cold start (pillar.py, from_kv_cache): before the first completed verification, all history is loaded
@@ -49,8 +50,12 @@ class SparseState:
 
     def update_selection(self, L: int, num_accepted: int) -> None:
         """Called after a verification committed `num_accepted` proposals (+1 correction/bonus) and the
-        cache holds L history positions with target KV. Uses the scores recorded during that verification."""
-        n_recent = min(L, num_accepted + 1)
+        cache holds L history positions with target KV. Uses the scores recorded during that verification.
+
+        Pinned-engine convention (Codex D2 finding): SpecScheduler passes num_accepted_tokens = number of output
+        tokens of the round (accepted proposals + correction/bonus) and Pillar.get_select_metadata adds 1, so the
+        recent window is num_accepted + 2 tokens."""
+        n_recent = min(L, num_accepted + 2)
         token_budget = self.budget(L)
         n_sel = max(0, token_budget - n_recent)
         self.hist_len, self.recent_start = L, L - n_recent

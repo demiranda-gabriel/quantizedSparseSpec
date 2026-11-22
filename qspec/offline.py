@@ -5,7 +5,7 @@ Teacher-forced emulation of the online cache design on a fixed round grid:
   (s_0 = prompt_len - 1, i.e. the first pending token is the last prompt token);
 - a query in round r attends to TARGET keys/values of history positions j < s_r (all of them for the dense
   quantized draft; for sparse drafts only the PillarAttn selection + the previous round's k positions, which play
-  the role of "recent" tokens committed by the last verification), plus the DRAFT's own keys/values for
+  the role of the "recent" window, k+1 tokens by the pinned convention), plus the DRAFT's own keys/values for
   s_r <= j <= t (in-round tokens);
 - selection for round r uses the target's attention probabilities of the previous round's k queries over keys
   j < s_r, averaged as in SparseSpec (per KV head, over queries x GQA heads that can see the key); round 0 is a
@@ -90,16 +90,17 @@ def offline_attention(module, query, key, value, attention_mask, scaling=None, d
                 sr = st.s0 + r * k
                 L = sr
                 budget = min(L, max(cfg.num_min_budget, math.ceil(L * cfg.budget_ratio)))
-                n_recent = min(k, L)
+                n_q = min(k, L)                      # queries of the previous round's verification
+                n_recent = min(k + 1, L)             # pinned convention: output tokens (k) + 1
                 n_sel = max(0, budget - n_recent)
                 # scores from the previous round's k target queries (positions sr-k .. sr-1) over keys < sr
-                qq = Qt[:, sr - n_recent: sr].float()                          # [Hq, n_recent, d]
+                qq = Qt[:, sr - n_q: sr].float()                                # [Hq, n_q, d]
                 lg = torch.matmul(qq, _rep(Kt[:, :sr], rep).float().transpose(-1, -2)) * scaling
-                qp = torch.arange(sr - n_recent, sr, device=q.device)[:, None]
+                qp = torch.arange(sr - n_q, sr, device=q.device)[:, None]
                 lg = lg.masked_fill(jpos[None, :sr] > qp, float("-inf"))
-                pr = lg.softmax(-1).reshape(Hkv, rep, n_recent, sr).sum(dim=(1, 2))   # [Hkv, sr]
+                pr = lg.softmax(-1).reshape(Hkv, rep, n_q, sr).sum(dim=(1, 2))   # [Hkv, sr]
                 kv_idx = torch.arange(sr, device=q.device)
-                denom = rep * torch.clamp(torch.minimum(torch.full_like(kv_idx, n_recent), sr - kv_idx), min=1)
+                denom = rep * torch.clamp(torch.minimum(torch.full_like(kv_idx, n_q), sr - kv_idx), min=1)
                 sc = (pr / denom).to(torch.float16)[:, : sr - n_recent]   # fp16 like pinned dump_logits
                 m = torch.zeros(Hkv, st.T, dtype=torch.bool, device=q.device)
                 m[:, sr - n_recent: sr] = True

@@ -105,7 +105,7 @@ def test_sparse_draft_differs_when_budget_small():
     c = DynamicCache(); st.mode = "record"
     ref = _logits(t, torch.tensor([long_prompt]), c)
     st.update_selection(c.get_seq_length() - 1, num_accepted=0)
-    assert st.stats["last_budget"] == 4 and all(v.shape[1] == 3 for v in st.selected.values())
+    assert st.stats["last_budget"] == 4 and all(v.shape[1] == 2 for v in st.selected.values())   # 4 - (0+2)
     c.crop(len(long_prompt) - 1); st.mode = "draft"
     lg = _logits(t, torch.tensor([long_prompt[-1:]]), c)
     assert not torch.allclose(lg[-1], ref[-1], atol=1e-3)
