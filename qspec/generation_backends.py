@@ -63,24 +63,31 @@ class VLLMBackend:
         self.llm = LLM(
             model=str(model_path), tokenizer=str(base_path), dtype="bfloat16",
             max_model_len=context, gpu_memory_utilization=args.gpu_memory_utilization,
-            seed=args.seed, trust_remote_code=False, max_num_seqs=1,
+            seed=args.seed, trust_remote_code=False, max_num_seqs=args.batch_size,
         )
         self.args = args
 
     def generate(self, prompt_ids, seed):
+        return self.generate_batch([prompt_ids], [seed])[0]
+
+    def generate_batch(self, prompt_ids_batch, seeds):
         import torch
         from vllm import SamplingParams
-        sampling = SamplingParams(
+        if not prompt_ids_batch or len(prompt_ids_batch) != len(seeds):
+            raise ValueError("Batch prompts and seeds must have the same positive length")
+        sampling = [SamplingParams(
             n=1, temperature=self.args.temperature, top_p=self.args.top_p,
             top_k=self.args.top_k, repetition_penalty=1.0, max_tokens=self.args.max_new_tokens,
             seed=seed, skip_special_tokens=False,
-        )
+        ) for seed in seeds]
         torch.cuda.synchronize()
         started = time.perf_counter()
-        requests = self.llm.generate([{"prompt_token_ids": prompt_ids}], sampling, use_tqdm=False)
+        requests = self.llm.generate([{"prompt_token_ids": ids} for ids in prompt_ids_batch], sampling, use_tqdm=False)
         torch.cuda.synchronize()
         elapsed = time.perf_counter() - started
-        if len(requests) != 1 or not requests[0].finished or len(requests[0].outputs) != 1:
-            raise RuntimeError("Expected one completed single-sample vLLM request")
-        output = requests[0].outputs[0]
-        return Generated(list(output.token_ids), output.finish_reason, elapsed)
+        if len(requests) != len(prompt_ids_batch) or any(not r.finished or len(r.outputs) != 1 for r in requests):
+            raise RuntimeError("Expected one completed single-sample output per vLLM request")
+        # Amortized service time sums back to the chunk's actual elapsed time.
+        # This is a throughput accounting quantity, not per-request latency.
+        return [Generated(list(r.outputs[0].token_ids), r.outputs[0].finish_reason,
+                          elapsed / len(requests)) for r in requests]

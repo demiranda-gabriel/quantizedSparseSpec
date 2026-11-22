@@ -228,6 +228,7 @@ def parser(backend: str) -> argparse.ArgumentParser:
     result.add_argument("--dataset", choices=["pilot", "all", "aime2025", *DATASETS], default="pilot")
     result.add_argument("--problems", type=int, default=None, help="Limit the selected ordered inputs")
     result.add_argument("--n-samples", type=int, default=1)
+    result.add_argument("--batch-size", type=int, default=None, help="vLLM request chunk size (default 8); HF supports 1")
     result.add_argument("--seed", type=int, default=DEFAULT_DEV_SEED)
     result.add_argument("--max-new-tokens", type=int, default=16384)
     result.add_argument("--temperature", type=float, default=0.6)
@@ -251,9 +252,12 @@ def _code_hash() -> str:
 
 def main(backend: str, argv: list[str] | None = None) -> None:
     args = parser(backend).parse_args(argv)
+    args.batch_size = args.batch_size if args.batch_size is not None else (8 if backend == "vllm" else 1)
     if (args.n_samples < 1 or args.max_new_tokens < 1 or args.temperature <= 0
-            or not 0 < args.top_p <= 1 or args.top_k < 1 or args.time_budget_s < 0):
+            or not 0 < args.top_p <= 1 or args.top_k < 1 or args.time_budget_s < 0 or args.batch_size < 1):
         raise ValueError("Invalid sample count, token cap, sampling parameters, or time budget")
+    if backend == "hf" and args.batch_size != 1:
+        raise ValueError("HF controls use --batch-size 1; batched generation is supported by vLLM")
     if args.device == "cpu" and (backend != "hf" or args.model != "Qwen/Qwen3-0.6B"):
         raise ValueError("CPU generation is permitted only for the 0.6B HF smoke test")
     home = hf_home(args.cache_dir)
@@ -286,6 +290,7 @@ def main(backend: str, argv: list[str] | None = None) -> None:
                       model=args.model, model_revision=revision, model_path=str(model_path), quant=args.quant,
                       act_dtype="bfloat16", kv_dtype="bfloat16", sampling=sampling,
                       base_seed=args.seed, n_samples=args.n_samples, context=context, device=args.device,
+                      batch_size=args.batch_size,
                       gpu_memory_utilization=args.gpu_memory_utilization, implementation_sha256=_code_hash(),
                       inputs=[dict(problem_id=p.problem_id, meta=p.meta, prompt_token_ids=ids)
                               for p, ids in zip(problems, prompts)])
@@ -294,7 +299,7 @@ def main(backend: str, argv: list[str] | None = None) -> None:
         str(path): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in (model_path / "config.json", model_path.parent / "config_qspec.json") if path.is_file()}
     config = dict(experiment=experiment, code_commit=commit,
-                  timing_scope="model.generate/LLM.generate wall time, including prefill; excludes setup, grading, disk IO",
+                  timing_scope="generation-call wall time including prefill; vLLM chunk time amortized equally per request; excludes setup, grading, disk IO",
                   token_accounting="raw output including specials; thinking through first </think>; answer includes terminal EOS")
     args.out.mkdir(parents=True, exist_ok=True)
     if args.dry_run:
@@ -331,17 +336,21 @@ def main(backend: str, argv: list[str] | None = None) -> None:
                           engine=backend, engine_version=experiment["engine_version"],
                           code_commit=commit, seed=args.seed, sampling=sampling)
         started = time.monotonic()
-        for problem, prompt_ids in zip(problems, prompts):
-            for sample_idx in range(args.n_samples):
-                key = (problem.problem_id, problem.meta["dataset"], sample_idx, args.quant)
-                if key in writer.records:
-                    continue
-                if args.time_budget_s and time.monotonic() - started >= args.time_budget_s:
-                    atomic_json(writer.out / "summary.json", summary(writer, expected))
-                    print("Time budget reached between samples; resume the same command.", flush=True)
-                    return
-                seed = sample_seed(args.seed, problem.problem_id, sample_idx)
-                generated = runner.generate(prompt_ids, seed)
+        pending = [(problem, prompt_ids, sample_idx) for problem, prompt_ids in zip(problems, prompts)
+                   for sample_idx in range(args.n_samples)
+                   if (problem.problem_id, problem.meta["dataset"], sample_idx, args.quant) not in writer.records]
+        for offset in range(0, len(pending), args.batch_size):
+            if args.time_budget_s and time.monotonic() - started >= args.time_budget_s:
+                atomic_json(writer.out / "summary.json", summary(writer, expected))
+                print("Time budget reached between chunks; resume the same command.", flush=True)
+                return
+            chunk = pending[offset:offset + args.batch_size]
+            seeds = [sample_seed(args.seed, problem.problem_id, idx) for problem, _, idx in chunk]
+            outputs = (runner.generate_batch([ids for _, ids, _ in chunk], seeds) if backend == "vllm"
+                       else [runner.generate(chunk[0][1], seeds[0])])
+            if len(outputs) != len(chunk):
+                raise RuntimeError("Generation backend returned the wrong request count")
+            for (problem, prompt_ids, sample_idx), seed, generated in zip(chunk, seeds, outputs):
                 record, tokens = generation_record(
                     problem, prompt_ids, generated, tokenizer=tokenizer, prov=replace(prov, seed=seed),
                     sample_idx=sample_idx, tokens_path=writer.out / "tokens.jsonl", max_new_tokens=args.max_new_tokens)

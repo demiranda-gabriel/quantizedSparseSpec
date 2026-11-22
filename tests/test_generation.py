@@ -149,7 +149,8 @@ def test_pilot_has_fixed_dev_membership_and_aime_first(monkeypatch):
         select_problems("pilot", seed=17, limit=31)
 
 
-def test_canned_cli_streaming_and_complete_resume_never_loads_model_again(tmp_path, monkeypatch):
+@pytest.mark.parametrize("backend", ["hf", "vllm"])
+def test_canned_cli_streaming_and_complete_resume_never_loads_model_again(tmp_path, monkeypatch, backend):
     from qspec import generation, generation_backends
     home = tmp_path / "hf"
     model = "Qwen/Qwen3-0.6B"
@@ -176,26 +177,51 @@ def test_canned_cli_streaming_and_complete_resume_never_loads_model_again(tmp_pa
         def generate(self, prompt_ids, seed):
             seeds.append(seed)
             return Generated([10, 11, 12, 13, 14], "stop", 2.5)
+        def generate_batch(self, prompts, chunk_seeds):
+            return [self.generate(ids, seed) for ids, seed in zip(prompts, chunk_seeds)]
     monkeypatch.setattr(generation_backends, "HFBackend", CannedBackend)
+    monkeypatch.setattr(generation_backends, "VLLMBackend", CannedBackend)
     out = tmp_path / "run"
     argv = ["--model", model, "--cache-dir", str(home), "--out", str(out),
             "--n-samples", "2", "--max-new-tokens", "5", "--smoke-first"]
     with pytest.raises(generation.subprocess.CalledProcessError):
-        generation.main("hf", argv)
+        generation.main(backend, argv)
     assert not loads and not (out / "DONE").exists()
-    generation.main("hf", argv)
+    generation.main(backend, argv)
     assert len(loads) == 1 and len(seeds) == 2 and seeds[0] != seeds[1]
     assert len(smoke_calls) == 2 and "Qwen/Qwen3-0.6B" in smoke_calls[-1]
     assert json.loads((out / "summary.json").read_text())["complete"]
     assert len(read_complete_rows(out / "tokens.jsonl")) == 2
     assert len(read_complete_rows(out / "records.jsonl")) == 2
     (out / "DONE").unlink()  # preemption after the final pair but before the marker
-    generation.main("hf", argv)
+    generation.main(backend, argv)
     assert (out / "DONE").exists() and len(loads) == 1
     assert len(smoke_calls) == 2
     assert len(read_complete_rows(out / "records.jsonl")) == 2
     with pytest.raises(ValueError, match="Incompatible resume"):
-        generation.main("hf", argv + ["--seed", "123"])
+        generation.main(backend, argv + ["--seed", "123"])
+
+
+def test_vllm_chunk_keeps_request_seeds_and_amortizes_elapsed_once(monkeypatch):
+    import sys
+    from qspec import generation_backends
+    seen = []
+    def generate(prompts, sampling, use_tqdm):
+        seen.append((prompts, [s.seed for s in sampling]))
+        return [SimpleNamespace(finished=True, outputs=[SimpleNamespace(token_ids=[i], finish_reason="stop")])
+                for i in range(len(prompts))]
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=SimpleNamespace(synchronize=lambda: None)))
+    monkeypatch.setitem(sys.modules, "vllm", SimpleNamespace(SamplingParams=lambda **kw: SimpleNamespace(**kw)))
+    ticks = iter([1.0, 7.0])
+    monkeypatch.setattr(generation_backends.time, "perf_counter", lambda: next(ticks))
+    runner = generation_backends.VLLMBackend.__new__(generation_backends.VLLMBackend)
+    runner.llm = SimpleNamespace(generate=generate)
+    runner.args = SimpleNamespace(temperature=.6, top_p=.95, top_k=20, max_new_tokens=16)
+    outputs = runner.generate_batch([[1, 2], [3, 4]], [123, 456])
+    assert len(seen) == 1 and seen[0][1] == [123, 456]
+    assert [x.token_ids for x in outputs] == [[0], [1]]
+    assert [x.wall_time_s for x in outputs] == [3.0, 3.0]
+    assert sum(x.wall_time_s for x in outputs) == 6.0
 
 
 def test_hf_dense_export_load_uses_original_unquantized_config(monkeypatch):

@@ -173,3 +173,14 @@ def speculative_generate(target, draft: DraftSpec, prompt_ids: list, k: int, max
         if cache_check is not None:
             cache_check(cache, committed)
     return GenResult(out, rounds, terminal, time.time() - t0)
+
+
+def load_dense_quant(path, base_model: str, device="cuda"):
+    """Load reconstructed (fake-quantized) BF16 weights with the UNQUANTIZED base config, so quantization
+    metadata in the export cannot activate compression hooks (Codex T0.4 review)."""
+    import torch
+    from transformers import AutoConfig, AutoModelForCausalLM
+    cfg = AutoConfig.from_pretrained(base_model)
+    if hasattr(cfg, "quantization_config"):
+        delattr(cfg, "quantization_config")
+    return AutoModelForCausalLM.from_pretrained(path, config=cfg, dtype=torch.bfloat16, device_map=device).eval()

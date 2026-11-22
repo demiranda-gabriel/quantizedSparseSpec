@@ -56,9 +56,8 @@ def main():
                 dm = target
             else:
                 if bits not in qms:
-                    qms[bits] = AutoModelForCausalLM.from_pretrained(
-                        Path(a.models_dir) / a.model.split("/")[-1] / bits / "dense", dtype=torch.bfloat16,
-                        device_map="cuda").eval()
+                    from qspec.drafts import load_dense_quant
+                    qms[bits] = load_dense_quant(Path(a.models_dir) / a.model.split("/")[-1] / bits / "dense", a.model)
                 dm = qms[bits]
             cfg = OfflineCfg(k=a.k, sparse=name != "quant", budget_ratio=a.budget, num_min_budget=a.min_budget)
             r = overlap_along_trace(target, dm, ids, P, cfg, Sampling())

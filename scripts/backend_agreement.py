@@ -49,7 +49,11 @@ def main():
               max_logprobs=a.top, seed=0, enforce_eager=True)
     sp = SamplingParams(max_tokens=1, prompt_logprobs=a.top, temperature=1.0)
     vouts = llm.generate([{"prompt_token_ids": p} for p in prompts], sp, use_tqdm=False)
-    hf = AutoModelForCausalLM.from_pretrained(hf_path, dtype=torch.bfloat16, device_map="cuda").eval()
+    if a.pair == "bf16":
+        hf = AutoModelForCausalLM.from_pretrained(hf_path, dtype=torch.bfloat16, device_map="cuda").eval()
+    else:
+        from qspec.drafts import load_dense_quant
+        hf = load_dense_quant(hf_path, a.model)
 
     tv_raw, tv_warp, top1 = [], [], []
     for p, vo in zip(prompts, vouts):
@@ -76,7 +80,13 @@ def main():
 
     res = dict(pair=a.pair, metric="truncated TV over vLLM top-%d + residual mass (not full-distribution TV)" % a.top,
                raw=summ(tv_raw), warped=summ(tv_warp), top1_agreement=float(np.mean(top1)),
-               vllm_path=vllm_path, hf_path=hf_path)
+               vllm_path=vllm_path, hf_path=hf_path, n_positions=len(tv_raw),
+               prompt_ids=[p.problem_id for p in dev[: a.n_prompts]],
+               model_revision=json.load(open(FP / "hf_cache" / "qspec_manifest.json")).get("models", {}).get(a.model, "see manifest")
+               if (FP / "hf_cache" / "qspec_manifest.json").exists() else "unknown",
+               sampling=dict(temperature=0.6, top_k=20, top_p=0.95),
+               versions=dict(vllm=__import__("vllm").__version__, transformers=__import__("transformers").__version__),
+               rule="W4 passes iff mean<=max(2*mean_U,0.01), p99<=max(2*p99_U,0.05) (raw & warped), top1>=top1_U-0.02; agreed 2026-11-22 before inspection")
     (out / "agreement.json").write_text(json.dumps(res, indent=2))
     print(json.dumps(res, indent=2))
 

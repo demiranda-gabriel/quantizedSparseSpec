@@ -19,7 +19,7 @@ def tiny_qwen(seed=0, vocab=32):
     m = Qwen3ForCausalLM(cfg).eval()
     # sharpen the output distribution so sequences are not uniform noise
     with torch.no_grad():
-        m.model.embed_tokens.weight.mul_(8.0)
+        m.model.embed_tokens.weight.mul_(3.0)
     return m
 
 
@@ -28,7 +28,7 @@ def perturbed(m, scale=0.05, seed=1):
     g = torch.Generator().manual_seed(seed)
     with torch.no_grad():
         for n, p in q.named_parameters():
-            if "layers" in n and p.dim() == 2:
+            if p.dim() == 2:   # includes the tied embedding / LM head
                 p.add_(torch.randn(p.shape, generator=g) * scale * p.std())
     return q
 
@@ -117,6 +117,7 @@ def test_eos_terminates():
 
 
 @pytest.mark.parametrize("name", ["quant", "combined"])
+@torch.no_grad()
 def test_output_distribution_matches_target(name):
     """First two generated tokens: speculative vs. target-only sampling (chi-square vs. exact target joint)."""
     t = tiny_qwen(vocab=8); qm = perturbed(t, 3.0)

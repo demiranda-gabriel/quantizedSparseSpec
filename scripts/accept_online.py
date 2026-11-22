@@ -63,8 +63,8 @@ def main():
     def qmodel(bits):
         if bits not in quant_models:
             path = Path(a.models_dir) / a.model.split("/")[-1] / bits / "dense"
-            quant_models[bits] = AutoModelForCausalLM.from_pretrained(path, dtype=torch.bfloat16,
-                                                                      device_map="cuda").eval()
+            from qspec.drafts import load_dense_quant
+            quant_models[bits] = load_dense_quant(path, a.model)
         return quant_models[bits]
 
     sampling = Sampling()
