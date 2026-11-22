@@ -49,7 +49,7 @@ def main():
             d = json.loads(line); done.add((d["batch"], d["context_len"], d["step"]))
 
     max_len = max(int(x) for x in a.contexts.split(",")) + a.decode_n + a.k + 16
-    llm = LLM(model=a.model_path or a.model, dtype="bfloat16", max_model_len=max_len,
+    llm = LLM(model=a.model_path or a.model, tokenizer=a.model, dtype="bfloat16", max_model_len=max_len,
               gpu_memory_utilization=0.88, enable_prefix_caching=True, seed=0)
     gpu = torch.cuda.get_device_name()
     prov = Provenance(model_id=a.model, model_revision="see-hf_cache", quant_config=a.quant, engine="vllm",

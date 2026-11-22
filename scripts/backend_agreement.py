@@ -45,7 +45,7 @@ def main():
     vllm_path = a.model if a.pair == "bf16" else str(mdir / "packed")
     hf_path = a.model if a.pair == "bf16" else str(mdir / "dense_bf16")
 
-    llm = LLM(model=vllm_path, dtype="bfloat16", max_model_len=4096, gpu_memory_utilization=0.45,
+    llm = LLM(model=vllm_path, tokenizer=a.model, dtype="bfloat16", max_model_len=4096, gpu_memory_utilization=0.45,
               max_logprobs=a.top, seed=0, enforce_eager=True)
     sp = SamplingParams(max_tokens=1, prompt_logprobs=a.top, temperature=1.0)
     vouts = llm.generate([{"prompt_token_ids": p} for p in prompts], sp, use_tqdm=False)
