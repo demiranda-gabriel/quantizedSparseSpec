@@ -46,11 +46,17 @@ def test_missing_real_rmm_is_not_satisfied_by_a_dummy_link(tmp_path):
 def test_build_env_is_sm80_cpu_bounded_and_keeps_home(monkeypatch, tmp_path):
     before = os.environ.get("HOME")
     monkeypatch.setenv("USE_TORCH", "0")
+    monkeypatch.setenv("CC", "nvc")
+    monkeypatch.setenv("CXX", "nvc++")
     env = build_environment(tmp_path, tmp_path / "native", max_jobs=3)
     assert env["TORCH_CUDA_ARCH_LIST"] == "8.0" and env["MAX_JOBS"] == "3"
     assert env.get("HOME") == before and os.environ.get("HOME") == before
     assert env["HF_HUB_OFFLINE"] == env["HF_DATASETS_OFFLINE"] == "1"
     assert "USE_TORCH" not in env
+    assert Path(env["CC"]).name in {"gcc", "gcc-14"}
+    assert Path(env["CXX"]).name in {"g++", "g++-14"}
+    assert env["CUDAHOSTCXX"] == env["CXX"]
+    assert str(tmp_path / "code/envs/sparsespec/.venv/bin") in env["PATH"]
     assert str(tmp_path / "native/lib") in env["LD_LIBRARY_PATH"]
     with pytest.raises(ValueError, match="1–3"):
         build_environment(tmp_path, tmp_path / "native", max_jobs=8)

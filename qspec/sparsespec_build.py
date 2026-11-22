@@ -52,6 +52,15 @@ def build_environment(project: Path, prefix: Path, *, max_jobs: int = 3,
                CUDA_CACHE_PATH=str(cache / "cuda"), UV_CACHE_DIR=str(cache / "uv"),
                INSTALL_PREFIX=str(prefix), TOKENIZERS_PARALLELISM="false")
     env["PYTHONPATH"] = os.pathsep.join([str(project / "code"), str(project / "code/third_party/SparseSpec")])
+    # HQ may inherit NVHPC CC/CXX and omit the direct child's environment bin.
+    # The real D1 retries exposed both failures (nvcc host compiler and ninja).
+    env["PATH"] = str(project / "code/envs/sparsespec/.venv/bin") + os.pathsep + env["PATH"]
+    for key, choices in {"CC": ("gcc-14", "gcc"), "CXX": ("g++-14", "g++")}.items():
+        compiler = next((shutil.which(name) for name in choices if shutil.which(name)), None)
+        if compiler is None:
+            raise RuntimeError(f"GNU host compiler required for D1/D2: {choices}")
+        env[key] = compiler
+    env["CUDAHOSTCXX"] = env["CXX"]
     env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [str(prefix / "lib"), env.get("LD_LIBRARY_PATH")]))
     env.pop("USE_TORCH", None)
     candidates = [cuda_home, Path(env["CUDA_HOME"]) if env.get("CUDA_HOME") else None]
