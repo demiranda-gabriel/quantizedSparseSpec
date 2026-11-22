@@ -98,7 +98,8 @@ def target_generate(target, prompt_ids: list, max_new_tokens: int, sampling: Sam
 @torch.no_grad()
 def speculative_generate(target, draft: DraftSpec, prompt_ids: list, k: int, max_new_tokens: int,
                          sampling: Sampling, gen: torch.Generator, eos_ids=(),
-                         sparse_cfg: Optional[SparseConfig] = None, cache_check=None) -> GenResult:
+                         sparse_cfg: Optional[SparseConfig] = None, cache_check=None,
+                         max_rounds: Optional[int] = None) -> GenResult:
     """Exact speculative sampling with a self-draft. Returns generated tokens and per-round statistics.
 
     cache_check(cache, committed_ids_without_pending) is an optional test hook called after every round.
@@ -162,6 +163,9 @@ def speculative_generate(target, draft: DraftSpec, prompt_ids: list, k: int, max
             state.mode = "off"
         if res.terminal_reason != "none":
             terminal = res.terminal_reason
+            break
+        if max_rounds is not None and r_idx >= max_rounds:
+            terminal = "rounds"
             break
         # if the last appended token was an accepted proposal (only possible at cap/eos) we stopped above;
         # otherwise it is a correction/bonus token without KV: it becomes the pending token.

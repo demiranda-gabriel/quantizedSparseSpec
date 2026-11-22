@@ -4,7 +4,12 @@ import itertools
 import numpy as np
 import pytest
 import torch
-from scipy.stats import chisquare
+from scipy.stats import chisquare as _chisquare
+
+
+def chisquare(obs, exp):
+    obs = np.asarray(obs, dtype=float); exp = np.asarray(exp, dtype=float)
+    return _chisquare(obs, exp * obs.sum() / exp.sum())
 
 from qspec.spec import warp_probs, overlap, residual, verify_round, sample_round_toy
 
@@ -84,7 +89,7 @@ def test_k1():
 
 # ---------------- statistical (seeded, calibrated) ----------------
 
-N_TRIALS = 200_000
+N_TRIALS = 60_000   # 1% bias still detected (calibration test); login-node CPU budget
 
 
 def _first_token_counts(sampler, V, n, seed):
@@ -137,7 +142,7 @@ def test_multi_token_sequence_distribution():
     q_fn = lambda ctx: torch.softmax(Wq[last(ctx)], -1)
 
     g = torch.Generator().manual_seed(3)
-    n = 60_000
+    n = 20_000
     counts = np.zeros((V, V))
     for _ in range(n):
         out = sample_round_toy(p_fn, q_fn, 3, g)

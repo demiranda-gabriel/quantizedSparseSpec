@@ -100,23 +100,28 @@ def qspec_attention(module, query, key, value, attention_mask, scaling=None, dro
     scaling = scaling if scaling is not None else d ** -0.5
 
     k_full, v_full = _repeat_kv(key, n_rep), _repeat_kv(value, n_rep)
-    logits = torch.matmul(query.float(), k_full.float().transpose(-1, -2)) * scaling   # [b, Hq, q, k]
-    if attention_mask is not None:
-        logits = logits + attention_mask[..., :k_len].float()
-    else:
-        # causal within the new query block (queries are the last q_len positions)
+    mode = state.mode if state is not None else "off"
+    if mode != "record":
+        # fast path: SDPA with an explicit boolean mask (causal within the query block, sparse selection)
         qpos = torch.arange(k_len - q_len, k_len, device=query.device)[:, None]
         kpos = torch.arange(k_len, device=query.device)[None, :]
-        logits = logits.masked_fill(kpos > qpos, float("-inf"))
-
-    if state is not None and state.mode == "draft":
-        km = key_mask_for_layer(state, layer, Hkv, k_len, query.device)
-        if km is not None:
-            km = km.repeat_interleave(n_rep, dim=0)            # [Hq, k]
-            logits = logits.masked_fill(~km[None, :, None, :], float("-inf"))
-
+        allow = (kpos <= qpos)[None, None]                                              # [1, 1, q, k]
+        if mode == "draft":
+            km = key_mask_for_layer(state, layer, Hkv, k_len, query.device)
+            if km is not None:
+                allow = allow & km.repeat_interleave(n_rep, dim=0)[None, :, None, :]
+        if attention_mask is not None and attention_mask.dtype == torch.bool:
+            allow = allow & attention_mask[..., :k_len]
+        out = torch.nn.functional.scaled_dot_product_attention(query, k_full, v_full, attn_mask=allow,
+                                                               scale=scaling)
+        return out.transpose(1, 2).contiguous(), None
+    logits = torch.matmul(query.float(), k_full.float().transpose(-1, -2)) * scaling   # [b, Hq, q, k]
+    # record mode (target verification): exact probabilities are needed for PillarAttn scores
+    qpos = torch.arange(k_len - q_len, k_len, device=query.device)[:, None]
+    kpos = torch.arange(k_len, device=query.device)[None, :]
+    logits = logits.masked_fill(kpos > qpos, float("-inf"))
     probs = logits.softmax(-1)
-    if state is not None and state.mode == "record":
+    if True:
         # mean probability per key over (query tokens x GQA heads) rows that can see the key (causal):
         # SparseSpec divides by packed_qo_len = gqa * min(qo_len, kv_len - kv_idx).
         p = probs[0].reshape(Hkv, n_rep, q_len, k_len).sum(dim=(1, 2))             # [Hkv, k]

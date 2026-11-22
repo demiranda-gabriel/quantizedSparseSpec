@@ -81,6 +81,8 @@ def verify_round(proposals: list, q: torch.Tensor, p: torch.Tensor, gen: torch.G
     n = len(proposals)
     assert q.shape[0] == n and p.shape[0] == n + 1, (q.shape, p.shape, n)
     budget = max_append if max_append is not None else n + 1
+    if budget <= 0:
+        raise ValueError("max_append must be positive (caller must stop before the cap)")
     appended: list = []
     eos = set(eos_ids)
 
