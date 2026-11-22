@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+/envs/*/.venv/
+/third_party/
+/hf_cache/

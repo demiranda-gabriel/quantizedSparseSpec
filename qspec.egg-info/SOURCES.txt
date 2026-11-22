@@ -1,0 +1,8 @@
+pyproject.toml
+qspec/__init__.py
+qspec/schemas.py
+qspec.egg-info/PKG-INFO
+qspec.egg-info/SOURCES.txt
+qspec.egg-info/dependency_links.txt
+qspec.egg-info/top_level.txt
+tests/test_schemas.py
