@@ -8,7 +8,7 @@ seed from (base seed, problem ID, sample index); seeds do not depend on quantiza
 Queue the first pilot through Claude (Codex cannot submit from its sandbox):
 
 ```sh
-code/scripts/hqsub.sh A2_bf16 vllm 3 -- code/scripts/gen_vllm.py --model Qwen/Qwen3-1.7B --quant bf16 --dataset pilot --n-samples 1 --seed 20261122 --max-new-tokens 16384 --smoke-first --out results/A/pilot_vllm_bf16
+code/scripts/hqsub.sh A2_bf16 vllm 3 -- code/scripts/gen_vllm.py --model Qwen/Qwen3-1.7B --quant bf16 --dataset pilot --n-samples 1 --seed 20261122 --batch-size 8 --max-new-tokens 16384 --smoke-first --out results/A/pilot_vllm_bf16
 ```
 
 `--smoke-first` gates the pilot on a separate 0.6B process: three problems at 32 output tokens,
@@ -40,6 +40,13 @@ export's `DONE` sentinel; `--model-path` overrides the path for a known complete
 HF loads reconstructed weights with the original base architecture/config, so export metadata
 does not accidentally enable compression hooks. vLLM detects the packed format from its config.
 
+vLLM submits pending requests in chunks of eight by default, with a separate SamplingParams
+seed for every request. `--batch-size` changes that bound; eight long 16k histories fit the
+40 GB pilot budget more comfortably than 32. Rows commit as each chunk completes. HF controls
+remain sequential (`--batch-size 1`). vLLM `wall_time_s` is the chunk's synchronized elapsed
+time divided by its request count, an amortized throughput quantity rather than request latency.
+Summing it counts each chunk exactly once. Backend/batch scope is explicit in config.json.
+
 CPU/tokenizer-only preparation (use the backend's matching environment):
 
 ```sh
@@ -68,4 +75,4 @@ Raw output IDs preserve special tokens and EOS. Thinking counts through the firs
 answer counts the remaining IDs, including terminal EOS. Missing `</think>` means all output
 is counted as thinking. Both counts sum to total output length. EOS is completed; cap termination
 is truncated and always graded incorrect. Timing is the synchronized generation call including
-prefill/scheduling; setup, grading, and disk writes are excluded and labeled separately.
+prefill/scheduling (amortized across vLLM chunks); setup, grading, and disk writes are excluded.
