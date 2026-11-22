@@ -83,7 +83,8 @@ def main():
     if not traces:
         raise SystemExit("no committed traces yet")
     tok = AutoTokenizer.from_pretrained(a.model, revision=rev)
-    eos = tuple({tok.eos_token_id, tok.convert_tokens_to_ids("<|im_end|>")} - {None})
+    from transformers import GenerationConfig
+    eos = tuple(GenerationConfig.from_pretrained(a.model, revision=rev).eos_token_id)   # {151645, 151643}
     target = AutoModelForCausalLM.from_pretrained(a.model, revision=rev, dtype=torch.bfloat16).to("cuda").eval()
     qms = {}
     sampling = Sampling()
