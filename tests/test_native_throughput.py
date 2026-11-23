@@ -47,6 +47,19 @@ def test_native_sampler_is_explicitly_a_changed_distribution():
     assert p['fingerprint']!=plan()['fingerprint']
 
 
+def test_memory_variant_preserves_inputs_and_is_separate_immutable_plan():
+    a,b=plan(),plan(mem_fraction=.75)
+    assert a['units']==b['units']
+    assert a['config']['mem_fraction']==.85 and b['config']['mem_fraction']==.75
+    assert b['config']['top_k']==a['config']['top_k'] and b['config']['top_p']==a['config']['top_p']
+    assert b['fingerprint']!=a['fingerprint'] and 'fraction0.75' in b['scope']
+
+
+@pytest.mark.parametrize('fraction',[0.,1.,float('nan'),float('inf')])
+def test_invalid_memory_fraction_rejected(fraction):
+    with pytest.raises(ValueError,match='mem_fraction'):plan(mem_fraction=fraction)
+
+
 def test_eager_control_has_same_cohort_and_separate_fingerprint():
     a,b=plan(),plan(execution='eager')
     assert a['units']==b['units'] and not b['config']['cuda_graph'] and not b['config']['async_cpu']

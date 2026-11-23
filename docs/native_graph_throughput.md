@@ -78,3 +78,31 @@ code/scripts/hqsub.sh D2_graph_async_v2 hf 3 -- code/scripts/benchmark_native_gr
 
 Subsequent resumes use that exact corrected command. Old preflight plans for other variants also need
 fresh output directories if used after this source update.
+
+## Sampled-only workspace budget after v2 OOM
+
+The v2 run persisted both greedy pairs and sampled_full_00, then sampled_pillar_00 failed during
+warmup in the approved full-vocabulary top-p sort. It had39.26 GiB in use on a39.49 GiB GPU and needed
+another304 MiB. The OOM report identifies477 MiB allocated in private graph pools; this does not support
+attributing all usage to graph capture. Native KV allocation is about30.4 GiB at mem_fraction.85. The
+legacy result field `graph_pool_memory_reserved_bytes` is actually total PyTorch reserved memory,
+including KV/weights/workspaces; it is not graph-only memory.
+
+`--mem-fraction .75` exposes the existing native allocation knob for both arms of a new comparison.
+It reserves about3.95 GiB less for KV on this card, leaving more working space, while planned KV capacity
+is about247k tokens versus at most132,193 oracle tokens for the original sampled8-input cohort. The
+worker still checks actual capacity before running. Graph banks, warper, seeds, caps, admission,
+scheduling and query chunk size are retained. This is an allocation variant, not an optimizer/sampler
+change. It still needs a GPU test; memory arithmetic is not a runtime PASS.
+
+Fresh six-unit sampled-only comparison and exact-command resume:
+
+```bash
+code/scripts/hqsub.sh D2_graph_sampled_m75 hf 3 -- code/scripts/benchmark_native_graph.py --suite sampled --mem-fraction .75 --out results/D/graph_async_sampled_m75 --max-seconds 2700
+```
+
+Keep v2's saved units/failure as separate evidence. Rerun BOTH sampled full/Pillar arms at.75; do not
+pair an old.85 full result with a new.75 Pillar result. Memory fraction and source fingerprint are
+frozen in the new plan. Old source plans cannot be resumed through the newly fingerprinted controller;
+use their preserved artifacts for the earlier comparison.13 CPU tests pass for the serialization and
+allocation variants; the new six-unit preflight passes. Assertions and oracle admission remain enabled.

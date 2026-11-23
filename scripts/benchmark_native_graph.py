@@ -39,6 +39,7 @@ def main():
     p.add_argument('--execution',choices=['graph-async','eager'],default='graph-async')
     p.add_argument('--sampler',choices=['warped','native'],default='warped')
     p.add_argument('--suite',choices=['all','greedy','sampled'],default='all')
+    p.add_argument('--mem-fraction',type=float,default=.85,help='Native KV allocation fraction; freeze separately for both full/Pillar')
     p.add_argument('--max-seconds',type=int,default=2700);p.add_argument('--unit');p.add_argument('--dry-run',action='store_true');a=p.parse_args()
     if not 300<=a.max_seconds<=2800:p.error('max-seconds300..2800')
     started=time.monotonic();parent_path=a.parent.resolve()/'plan.json';parent=json.loads(parent_path.read_text())
@@ -49,7 +50,7 @@ def main():
     if (cache/'refs/main').read_text().strip()!=parent['config']['model_revision']:raise ValueError('Native cache changed revision')
     relevant=['scripts/benchmark_native_graph.py','scripts/benchmark_native_graph_worker.py','qspec/native_throughput.py',
         'qspec/sparsespec_build.py','qspec/spec.py','qspec/sparsespec_check.py']
-    plan=make_plan(parent,parent_path=str(parent_path),execution=a.execution,sampler=a.sampler,suite=a.suite,
+    plan=make_plan(parent,parent_path=str(parent_path),execution=a.execution,sampler=a.sampler,suite=a.suite,mem_fraction=a.mem_fraction,
         source_hashes={name:fingerprint((PROJECT/'code'/name).read_text()) for name in relevant})
     if a.unit and a.unit not in {u['name'] for u in plan['units']}:p.error('Unknown --unit')
     out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)

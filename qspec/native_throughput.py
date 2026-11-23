@@ -10,10 +10,11 @@ def graph_counters(model):
             ('num_total_tokens','num_captured_tokens','num_padded_tokens')}
 
 
-def make_plan(parent, *, parent_path, source_hashes, execution='graph-async', sampler='warped', suite='all'):
+def make_plan(parent, *, parent_path, source_hashes, execution='graph-async', sampler='warped', suite='all', mem_fraction=.85):
     if execution not in ('graph-async','eager') or sampler not in ('warped','native') or suite not in ('all','greedy','sampled'):
         raise ValueError('Unknown throughput variant')
     if parent['config']['batch']!=8:raise ValueError('Matched cohort requires original requested batch8')
+    if not math.isfinite(mem_fraction) or not 0<mem_fraction<1:raise ValueError('mem_fraction must be finite and between0 and1')
     chosen=[copy.deepcopy(u) for u in parent['units'] if len(u['inputs'])==8 and (suite=='all' or u['suite']==suite)]
     units=sorted(chosen,key=lambda u:(u['suite'],u['name'].rsplit('_',1)[1],u['mode']!='full'))
     if not units:raise ValueError('No complete eight-input cohort')
@@ -21,13 +22,13 @@ def make_plan(parent, *, parent_path, source_hashes, execution='graph-async', sa
         peer=next((x for x in units if x['suite']==u['suite'] and x['mode']!=u['mode'] and x['name'].rsplit('_',1)[1]==u['name'].rsplit('_',1)[1]),None)
         if peer is None or peer['inputs']!=u['inputs'] or peer['seed']!=u['seed']:raise ValueError('Unpaired native cohort')
     cfg=copy.deepcopy(parent['config']);cfg['parent_code_commit']=cfg.pop('code_commit',None);cfg['parent_source_hashes']=cfg.pop('source_hashes',{});cfg.update(cuda_graph=execution=='graph-async',async_cpu=execution=='graph-async',
-        sampler_backend=sampler,throughput_only=True,assertions_enabled=True,mem_fraction=.85,
+        sampler_backend=sampler,throughput_only=True,assertions_enabled=True,mem_fraction=mem_fraction,
         native_scheduler='greedy mixed phases, lazy oracle admission',chunk_size=256)
     if sampler=='native':cfg.update(top_k=0,top_p=1.,sampler='upstream fused sampler; native temperature distribution')
     plan=dict(parent_plan=parent_path,parent_fingerprint=parent['fingerprint'],config=cfg,units=units,
         source_hashes=source_hashes,execution=execution,
         label='production-config native throughput, correctness strict FAIL as before' if execution=='graph-async' else 'eager native throughput-only control, correctness strict FAIL as before',
-        scope='Graph/async flags match authors; b8/oracle/.85/min128/assertions and project cohort differ. Warped sampler preserves project target; optional native sampler changes sampled target. No upstream edits, no correctness/quality sign-off.')
+        scope=f'Graph/async flags match authors; b8/oracle/memory fraction{mem_fraction:g}/min128/assertions and project cohort differ. Warped sampler preserves project target; optional native sampler changes sampled target. No upstream edits, no correctness/quality sign-off.')
     plan['fingerprint']=fingerprint(plan);return plan
 
 
