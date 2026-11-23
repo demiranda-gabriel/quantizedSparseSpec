@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from qspec.generation import PROJECT,atomic_json
+from qspec.native_models import model_output,score_tile_guard
 from qspec.runio import manifest_revision
 from qspec.scaling_analysis import reconstruct
 from qspec.sparsespec_build import assert_compute_node,build_environment,source_revisions
@@ -26,6 +27,7 @@ def make_plan(a,out):
     if (cache/'refs/main').read_text().strip()!=revision:raise ValueError('Native loader revision differs from manifest')
     config=json.loads((cache/'snapshots'/revision/'config.json').read_text())
     shape={key:config[key] for key in ('num_hidden_layers','num_key_value_heads','num_attention_heads','head_dim','vocab_size','hidden_size','intermediate_size','max_position_embeddings')}
+    score_tile_guard(shape,[a.k])
     budget=budget_for(a.manifest.resolve(),shape,a.batch,a.k,int(a.reserve_gib*1024**3))
     gate=native_gate(a.native_gate,shape,a.k,PROJECT)
     if not 0<a.mem_fraction<1 or not 16<=a.decode_tokens<=512 or not 1<=a.warmup_tokens<=128:raise ValueError('Invalid window/fraction')
@@ -46,7 +48,7 @@ def make_plan(a,out):
              strict_correctness='Native strict FAIL unchanged; local role/cache smoke does not certify full target law')
     names=['scripts/benchmark_aligned_w4.py','scripts/aligned_w4_worker.py','scripts/benchmark_native_scaling_worker.py',
            'qspec/w4_draft.py','qspec/w4_overlay.py','qspec/w4_preflight.py','qspec/w4_runplan.py',
-           'qspec/native_scaling.py','qspec/native_phases.py','qspec/scaling_analysis.py',
+           'qspec/native_scaling.py','qspec/native_models.py','qspec/native_phases.py','qspec/scaling_analysis.py',
            'qspec/generation.py','qspec/sparsespec_build.py','qspec/sparsespec_check.py','qspec/spec.py',
            'third_party_patches/sparsespec_aligned_w4_impl.patch']
     names += [str(p.relative_to(PROJECT/'code')) for p in sorted((PROJECT/'code/third_party/SparseSpec/serve').rglob('*.py'))]
@@ -108,16 +110,21 @@ def terminate(proc):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--manifest',type=Path,default=PROJECT/'results/P2/marlin_gate/marlin_manifest.json')
-    p.add_argument('--native-gate',type=Path,default=PROJECT/'results/P2/native_scaling_small/capacity_kernel_gate/result.json')
+    p.add_argument('--manifest',type=Path)
+    p.add_argument('--native-gate',type=Path)
     p.add_argument('--model',default='Qwen/Qwen3-1.7B');p.add_argument('--batch',type=int,default=8)
-    p.add_argument('--contexts',default='2048,8192');p.add_argument('--k',type=int,default=8)
-    p.add_argument('--mem-fraction',type=float,default=.85);p.add_argument('--reserve-gib',type=float,default=4.)
+    p.add_argument('--contexts',default='2048,8192');p.add_argument('--k',type=int,help='default8 for1.7B,4 for8B')
+    p.add_argument('--mem-fraction',type=float,default=.85);p.add_argument('--reserve-gib',type=float)
     p.add_argument('--decode-tokens',type=int,default=256);p.add_argument('--warmup-tokens',type=int,default=32)
-    p.add_argument('--max-seconds',type=int,default=2700);p.add_argument('--out',type=Path,default=PROJECT/'results/P2/aligned_w4')
+    p.add_argument('--max-seconds',type=int,default=2700);p.add_argument('--out',type=Path)
     p.add_argument('--unit');p.add_argument('--dry-run',action='store_true');p.add_argument('--describe',action='store_true');a=p.parse_args()
+    a.k=a.k if a.k is not None else (4 if a.model=='Qwen/Qwen3-8B' else 8)
+    a.out=a.out or model_output(PROJECT,'aligned_w4',a.model)
+    a.manifest=a.manifest or model_output(PROJECT,'marlin_gate',a.model)/'marlin_manifest.json'
+    a.native_gate=a.native_gate or model_output(PROJECT,'native_scaling_small',a.model)/'capacity_kernel_gate/result.json'
+    a.reserve_gib=a.reserve_gib if a.reserve_gib is not None else (5. if a.model=='Qwen/Qwen3-8B' else 4.)
     if a.describe:
-        print(json.dumps(dict(arms=['bf16_full','bf16_sparse','w4_sparse'],batch=a.batch,contexts=a.contexts,
+        print(json.dumps(dict(model=a.model,k=a.k,out=str(a.out),reserve_gib=a.reserve_gib,arms=['bf16_full','bf16_sparse','w4_sparse'],batch=a.batch,contexts=a.contexts,
             required_full_marlin_gate=str(a.manifest),required_native_kernel_gate=str(a.native_gate),
             state='description only; no GPU gate bypass, source/model loading or benchmark')));return
     if not 300<=a.max_seconds<=2800:p.error('max-seconds300..2800')

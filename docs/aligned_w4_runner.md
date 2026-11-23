@@ -6,6 +6,11 @@ third_party_patches/sparsespec_aligned_w4_impl.patch, alongside small run.py/sch
 The older P2.6 contract patch remains historical and must not be applied with the implementation.
 No shared upstream files or queued P2.2/P2.5 producer sources are changed.
 
+P2.8 adds model-specific planning and sharded Marlin checkpoints. For --model Qwen/Qwen3-8B,
+the aligned defaults are k4,5GiB reserve and separate8B proof/output paths. See
+[8B readiness](qwen3_8b_readiness.md) for fresh-directory commands, memory limits and the native
+k8 score-tile rejection. The P2.8 Marlin worker/planner source update invalidates older dry-run plans.
+
 The runner copies the small native serve tree into an output-local overlay, applies the checked
 implementation there, and records original/overlay hashes. GPU children select that overlay through
 PYTHONPATH; base source revision checks still refer to the untouched pinned checkout. Source changes

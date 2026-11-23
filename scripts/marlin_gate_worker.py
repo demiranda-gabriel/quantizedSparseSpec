@@ -11,6 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from qspec.generation import PROJECT,atomic_json
 from qspec.marlin_gate import FUSIONS,inverse_scales,passes,sha_file,stamp,unpack_ct,unpack_marlin
+from qspec.checkpoint_shards import TensorReader
 from qspec.sparsespec_build import assert_compute_node,assert_cuda_major
 from qspec.sparsespec_check import fingerprint
 
@@ -30,7 +31,6 @@ def main():
     import torch
     import vllm
     import vllm._C as marlin_binary
-    from safetensors import safe_open
     from safetensors.torch import save_file
     from vllm import _custom_ops as ops
     from vllm.scalar_type import scalar_types
@@ -68,7 +68,7 @@ def main():
         kernel.process_weights_after_loading(layer)
         return layer,kernel
     empty=torch.empty(0,dtype=torch.int32,device='cuda')
-    with torch.inference_mode(),safe_open(cfg['packed_file'],framework='pt',device='cpu') as packed_file,safe_open(cfg['dense_file'],framework='pt',device='cpu') as dense_file:
+    with torch.inference_mode(),TensorReader(cfg['packed_checkpoint']) as packed_file,TensorReader(cfg['dense_checkpoint']) as dense_file:
         for name in FUSIONS:
             desc=cfg['layout'][name]
             N,K=desc['N'],desc['K'];packed=[];scales=[];dense=[];slices=[];offset=0

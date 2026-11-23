@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from qspec.generation import PROJECT,atomic_json
 from qspec.native_scaling import paired_summary,requirements
+from qspec.native_models import model_output,score_tile_guard
 from qspec.runio import manifest_revision
 from qspec.sparsespec_build import assert_compute_node,build_environment,source_revisions
 from qspec.sparsespec_check import fingerprint,validate_gate
@@ -55,8 +56,9 @@ def make_plan(a):
                 for scheduler in schedulers:
                     units.append(dict(name=f'b{b}_L{L}_pillar_k{k}_{scheduler}',batch=b,context=L,k=k,mode='pillar',scheduler=scheduler,seed=seed))
     cfg['kernel_reference_strides']=sorted({u['k']+1 for u in units if u['mode']=='pillar'})
+    score_tile_guard(shape,[s-1 for s in cfg['kernel_reference_strides']])
     names=['scripts/benchmark_native_scaling.py','scripts/benchmark_native_scaling_worker.py',
-           'qspec/native_scaling.py','qspec/native_phases.py','qspec/spec.py','qspec/generation.py',
+           'qspec/native_scaling.py','qspec/native_models.py','qspec/native_phases.py','qspec/spec.py','qspec/generation.py',
            'qspec/sparsespec_build.py','qspec/sparsespec_check.py','qspec/runio.py',
            'third_party_patches/sparsespec_pillar_capacity_512k.patch']
     names += [str(p.relative_to(PROJECT/'code')) for p in sorted((PROJECT/'code/third_party/SparseSpec/serve').rglob('*.py'))]
@@ -106,12 +108,15 @@ def terminate(proc):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--model',default='Qwen/Qwen3-1.7B');p.add_argument('--batches',default='8,16,32,64')
-    p.add_argument('--contexts',default='2048,4096,8192,16384');p.add_argument('--k',type=int,default=8)
-    p.add_argument('--schedulers',default='greedy,naive');p.add_argument('--k-sweep-cell',default='8,8192',help='b,L in grid, empty disables')
+    p.add_argument('--contexts',default='2048,4096,8192,16384');p.add_argument('--k',type=int,help='default8 for1.7B,4 for8B')
+    p.add_argument('--schedulers',default='greedy,naive');p.add_argument('--k-sweep-cell',help='b,L in grid, empty disables; default8,8192 for1.7B, disabled for8B')
     p.add_argument('--mem-fraction',type=float,default=.85);p.add_argument('--index-capacity',choices=['stock','512k'],default='512k')
     p.add_argument('--decode-tokens',type=int,default=256);p.add_argument('--warmup-tokens',type=int,default=32)
     p.add_argument('--max-seconds',type=int,default=2700);p.add_argument('--unit');p.add_argument('--dry-run',action='store_true')
-    p.add_argument('--out',type=Path,default=PROJECT/'results/P2/native_scaling');a=p.parse_args()
+    p.add_argument('--out',type=Path);a=p.parse_args()
+    a.k=a.k if a.k is not None else (4 if a.model=='Qwen/Qwen3-8B' else 8)
+    if a.k_sweep_cell is None:a.k_sweep_cell='' if a.model=='Qwen/Qwen3-8B' else '8,8192'
+    a.out=a.out or model_output(PROJECT,'native_scaling',a.model)
     if not 300<=a.max_seconds<=2800:p.error('max-seconds300..2800')
     started=time.monotonic();plan=make_plan(a);out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
     if a.unit and a.unit not in {u['name'] for u in plan['units']}:p.error('Unknown unit')

@@ -12,15 +12,27 @@ from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from qspec.generation import PROJECT,atomic_json
-from qspec.marlin_gate import TOLERANCES,header,sha_file,stamp,validate_headers
+from qspec.marlin_gate import TOLERANCES,sha_file,stamp,validate_headers
+from qspec.checkpoint_shards import inventory
+from qspec.native_models import SHAPE_KEYS,cached_config,model_checkpoint,model_output
+from qspec.runio import manifest_revision
 from qspec.sparsespec_build import assert_compute_node,build_environment
 from qspec.sparsespec_check import fingerprint
 
 
 def make_plan(a,out):
-    root=a.checkpoint.resolve();packed=root/'packed/model.safetensors';dense=root/'dense_bf16/model.safetensors'
+    root=a.checkpoint.resolve()
     cfg=json.loads((root/'packed/config.json').read_text())
-    layout=validate_headers(cfg,header(packed),header(dense))
+    model=getattr(a,'model','Qwen/Qwen3-1.7B');revision=manifest_revision(model)
+    target=cached_config(PROJECT,model,revision)
+    if any(cfg[key]!=target[key] for key in SHAPE_KEYS):raise ValueError('Checkpoint geometry differs from selected model')
+    quant_prov=json.loads((root/'config_qspec.json').read_text())
+    if quant_prov.get('model')!=model or quant_prov.get('model_revision','unknown') not in ('unknown',revision):
+        raise ValueError('Checkpoint model/revision differs from selected model')
+    packed,packed_headers=inventory(root/'packed')
+    dense_dir=root/('dense_bf16' if (root/'dense_bf16').exists() else 'dense')
+    dense,dense_headers=inventory(dense_dir)
+    layout=validate_headers(cfg,packed_headers,dense_headers)
     layers=list(range(cfg['num_hidden_layers'])) if a.layers=='all' else sorted(set(map(int,a.layers.split(','))))
     if not layers or min(layers)<0 or max(layers)>=cfg['num_hidden_layers']:raise ValueError('Invalid requested layers')
     rows=list(map(int,a.rows.split(',')))
@@ -34,7 +46,7 @@ def make_plan(a,out):
               'vllm/model_executor/layers/quantization/utils/marlin_utils.py',
               'vllm/model_executor/layers/quantization/compressed_tensors/schemes/compressed_tensors_wNa16.py',
               'compressed_tensors/compressors/quantized_compressors/pack_quantized.py']
-    paths=[packed,dense,root/'packed/config.json',root/'config_qspec.json',*[site/p for p in selected]]
+    paths=[*[Path(p) for p in packed['files']+dense['files']],root/'packed/config.json',root/'config_qspec.json',*[site/p for p in selected]]
     cache_path=out/'file_fingerprints.json';cache=json.loads(cache_path.read_text()) if cache_path.exists() else {}
     artifacts={}
     for path in paths:
@@ -43,9 +55,9 @@ def make_plan(a,out):
         artifacts[key]=info
         cache[key]=info;atomic_json(cache_path,cache)
     own=['scripts/check_marlin_draft.py','scripts/marlin_gate_worker.py','qspec/marlin_gate.py',
+         'qspec/checkpoint_shards.py','qspec/native_models.py','qspec/runio.py',
          'qspec/generation.py','qspec/sparsespec_build.py','qspec/sparsespec_check.py']
-    quant_prov=json.loads((root/'config_qspec.json').read_text())
-    config=dict(checkpoint=str(root),packed_file=str(packed),dense_file=str(dense),layout=layout,layers=layers,
+    config=dict(model=model,target_model_revision=revision,checkpoint=str(root),packed_checkpoint=packed,dense_checkpoint=dense,layout=layout,layers=layers,
                 total_model_layers=cfg['num_hidden_layers'],rows=rows,repeats=a.repeats,samples=a.samples,warmup=20,
                 seed=20261123,eviction_bytes=128*1024*1024,tolerances=TOLERANCES,
                 source_quantization=quant_prov,source_model_revision=quant_prov.get('model_revision','unknown'),
@@ -100,11 +112,13 @@ def terminate(proc):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--checkpoint',type=Path,default=PROJECT/'models/Qwen3-1.7B/gptq-w4g128')
+    p.add_argument('--model',default='Qwen/Qwen3-1.7B');p.add_argument('--checkpoint',type=Path)
     p.add_argument('--layers',default='all');p.add_argument('--rows',default='8,64,128,256,640')
     p.add_argument('--repeats',type=int,default=20);p.add_argument('--samples',type=int,default=20)
     p.add_argument('--max-seconds',type=int,default=2700);p.add_argument('--dry-run',action='store_true')
-    p.add_argument('--out',type=Path,default=PROJECT/'results/P2/marlin_gate');a=p.parse_args()
+    p.add_argument('--out',type=Path);a=p.parse_args()
+    a.checkpoint=a.checkpoint or model_checkpoint(PROJECT,a.model)
+    a.out=a.out or model_output(PROJECT,'marlin_gate',a.model)
     if not 300<=a.max_seconds<=2800:p.error('max-seconds300..2800')
     started=time.monotonic();out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
     with (out/'.marlin.lock').open('a') as lock:
