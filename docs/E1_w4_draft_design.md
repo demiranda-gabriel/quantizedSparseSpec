@@ -21,8 +21,9 @@ There are two materially different deliverables:
   token row to the correct weight copy within every projection. Estimated **29–54 engineer-hours total**,
   before optional matched quant-only controls, an 8B checkpoint, or tensor parallelism.
 
-Do not implement either before the Tuesday decision. Job 5843's graph/async result is still pending
-at design time (0/10 units in its published summary). Use it to judge whether the native A100 execution
+Do not implement either before the Tuesday decision. Job 5843's full/BaseScheduler graph+async unit executed successfully through inference, then
+failed JSON serialization; no timing/raw-output result was committed. Pillar graph+async remains
+untested. Thus no paired throughput result is available at design time. Use it to judge whether the native A100 execution
 path is healthy and how much timing uncertainty remains. A sparse-only slowdown alone does not prove
 W4 cannot help, but the present evidence does not justify a rushed engine integration.
 
@@ -245,7 +246,7 @@ Estimates are active engineer-hours after authorization, assuming the installed 
 | Pure-phase correctness gates and paired component/round measurements | 3–6 |
 | **Pure-phase component milestone** | **13–24 total** |
 | Mixed row routing, gather/scatter and bounded graph partition keys | +6–12 |
-| Async/STAll mapping, cache/routing race tests and graph-memory fixes | +6–10 |
+| Async/STALL mapping, cache/routing race tests and graph-memory fixes | +6–10 |
 | Native mixed-workload end-to-end gates and paired benchmarks | +4–8 |
 | **Native mixed-scheduler integration** | **29–54 total** |
 
