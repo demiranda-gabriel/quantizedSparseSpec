@@ -1,11 +1,11 @@
 """B3 sampled-quality gate (Codex B3 review): FULL speculative generations with the same prompt, cap and EOS as the
-target-only runs, no max_rounds, graded with the shared grader. Compare accuracy / length with the HF BF16 target-only
-control (same backend, A2 HF control) — never with fixed-round segment lengths.
+target-only arm, no max_rounds, graded with the shared grader. The target-only control is the "target" arm of this same
+script (qspec.drafts.target_generate, same HF backend). Never compare with fixed-round segment lengths.
 
 Prompts come from the committed A2 BF16 pilot (identical native prompt token ids); gold answers from qspec.data.
 One atomic file per (problem, draft) in <out>/samples/; frozen run config; re-entrant.
 Usage: uv run --project code/envs/hf python code/scripts/spec_generate.py --draft combined:gptq-w4g128 \
-          --family math --out results/B/quality_combined_w4
+          --out results/B/quality_smoke_combined_gptq-w4g128     (arms: target | sparse | quant:<bits> | combined:<bits>)
 """
 
 import argparse
@@ -38,9 +38,16 @@ def main():
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
-    from qspec.runio import (freeze_config, atomic_write_json, manifest_revision, file_fingerprint, read_jsonl_tolerant)
+    from qspec.runio import (freeze_config, atomic_write_json, manifest_revision, file_fingerprint, read_jsonl_tolerant,
+                             trace_hash)
+    if a.samples <= 0 or a.k <= 0 or a.max_new_tokens <= 0 or not a.problem_ids.strip():
+        raise SystemExit("invalid arguments: samples, k, max-new-tokens must be positive and problem ids non-empty")
     out = Path(a.out)
     rev = manifest_revision(a.model)
+    parent = json.loads((Path(a.traces) / "config.json").read_text())
+    pexp = parent.get("experiment", parent)
+    if pexp.get("quant") != "bf16" or pexp.get("model") != a.model or pexp.get("model_revision") != rev:
+        raise SystemExit(f"trace source is not a BF16 {a.model}@{rev} run")
     name, _, bits = a.draft.partition(":"); bits = bits or "bf16"
     qpath = FP / "models" / a.model.split("/")[-1] / bits / "dense_bf16" if name not in ("sparse", "target") else None
     freeze_config(out, dict(model=a.model, model_revision=rev, traces=str(Path(a.traces).resolve()),
@@ -62,7 +69,8 @@ def main():
     recs, _ = read_jsonl_tolerant(Path(a.traces) / "records.jsonl")
     committed = {(r["problem_id"], r["dataset"], r["sample_idx"]) for r in recs}
     want = a.problem_ids.split(",")
-    traces = [t for t in toks if (t["problem_id"], t["dataset"], t["sample_idx"]) in committed and t["problem_id"] in want]
+    traces = [t for t in toks if (t["problem_id"], t["dataset"], t["sample_idx"]) in committed and t["problem_id"] in want
+              and t.get("quant") == "bf16"]
     assert len(traces) == len(want), f"missing predeclared problems: {set(want) - {t['problem_id'] for t in traces}}"
     gold = {}
     for ds in sorted({t["dataset"] for t in traces}):
@@ -80,7 +88,13 @@ def main():
     for t in traces:
       for sidx in range(a.samples):
         path = out / "samples" / f"{t['problem_id'].replace('/', '_')}__s{sidx}__{name}_{bits}.json"
+        th = trace_hash(t)
         if path.exists():
+            old = json.loads(path.read_text())
+            ok = (old.get("trace_hash") == th and old.get("arm") == name and old.get("bits") == bits
+                  and old.get("sample") == sidx and old.get("eos") == list(eos) and old.get("terminal") in ("eos", "cap"))
+            if not ok:
+                raise SystemExit(f"existing observation {path.name} does not match this run; refusing")
             continue
         if a.time_budget_s and time.time() - t_start > a.time_budget_s:
             print("time budget reached; resubmit to continue", flush=True); return
@@ -96,7 +110,9 @@ def main():
         text = tok.decode(res.tokens, skip_special_tokens=False)
         truncated = res.terminal_reason == "cap"
         gr = grade_answer(gold[(t["dataset"], t["problem_id"])], text, truncated=truncated)
-        atomic_write_json(path, dict(problem_id=t["problem_id"], dataset=t["dataset"], sample=sidx,
+        atomic_write_json(path, dict(problem_id=t["problem_id"], dataset=t["dataset"], sample=sidx, trace_hash=th,
+                                     prompt_len=len(t["prompt_token_ids"]), eos=list(eos), model_revision=rev,
+                                     code_commit=os.popen(f"git -C {FP / 'code'} rev-parse --short HEAD").read().strip(),
                                      arm=name, bits=bits, derived_seed=seed, total_tokens=len(res.tokens),
                                      truncated=truncated, terminal=res.terminal_reason, correct=bool(gr.correct),
                                      extracted_answer=gr.extracted_answer, has_think_end="</think>" in text,
