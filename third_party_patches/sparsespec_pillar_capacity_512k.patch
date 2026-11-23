@@ -1,0 +1,8 @@
+diff --git a/serve/request/kv_cache_ptr/pillar.py b/serve/request/kv_cache_ptr/pillar.py
+--- a/serve/request/kv_cache_ptr/pillar.py
++++ b/serve/request/kv_cache_ptr/pillar.py
+@@ -20,2 +20,2 @@ class PillarCachePtr(StreamingCachePtr):
+-    MAX_TOTAL_DRAFT_KV_LEN = 128 * 1024
+-    MAX_TOTAL_VERIFY_KV_LEN = 256 * 1024
++    MAX_TOTAL_DRAFT_KV_LEN = 512 * 1024
++    MAX_TOTAL_VERIFY_KV_LEN = 512 * 1024
