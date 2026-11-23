@@ -149,16 +149,33 @@ def test_marlin_8b_sharded_plan_and_model_mismatch(tmp_path,monkeypatch):
                 packed[n+'.weight_scale']=dict(dtype='BF16',shape=[N,K//128])
                 packed[n+'.weight_shape']=dict(dtype='I64',shape=[2])
                 dense[n+'.weight']=dict(dtype='BF16',shape=[N,K])
-    for directory,entries in ((root/'packed',packed),(root/'dense',dense)):
+    for directory,entries in ((root/'packed',packed),(root/'dense_bf16',dense)):
         keys=list(entries);halves=(keys[::2],keys[1::2]);mapping={}
         for j,keys in enumerate(halves):
             shard=f'fixture-{j}.safetensors';header_file(directory/shard,{n:entries[n] for n in keys});mapping.update({n:shard for n in keys})
         write(directory/'model.safetensors.index.json',dict(weight_map=mapping))
+    dense_cfg={k:v for k,v in cfg.items() if k!='quantization_config'}
+    write(root/'dense_bf16/config.json',dense_cfg)
+    good_report=dict(bits=4,group=128,layers_checked=252,max_distinct=16,ok=True,embed_unchanged=True,lm_head_unchanged=True)
+    write(root/'dense_bf16/densify_report.json',good_report);(root/'dense_bf16/DONE').write_text('CPU fixture only\n')
     monkeypatch.setattr(mod,'sha_file',lambda _: 'CPU_fixture_only_not_a_GPU_proof')
     out=tmp_path/'gate';out.mkdir();args=argparse.Namespace(checkpoint=root,model=MODEL,layers='all',rows='8,16,32,64,128,256,640',repeats=20,samples=20)
     plan=mod.make_plan(args,out)
     assert plan['config']['total_model_layers']==36 and plan['config']['rows']==[8,16,32,64,128,256,640]
     assert len(plan['config']['packed_checkpoint']['files'])==3 and len(plan['config']['dense_checkpoint']['files'])==3
+    assert str(root/'dense_bf16/densify_report.json') in plan['config']['artifacts']
+    # Even a plain tensor fixture in dense/ cannot replace the explicitly validated export.
+    (root/'dense_bf16').rename(root/'dense')
+    with pytest.raises(ValueError,match='Completed dense_bf16'):mod.make_plan(args,out)
+    (root/'dense').rename(root/'dense_bf16');(root/'dense_bf16/DONE').unlink()
+    with pytest.raises(ValueError,match='Completed dense_bf16'):mod.make_plan(args,out)
+    (root/'dense_bf16/DONE').write_text('CPU fixture only\n')
+    write(root/'dense_bf16/densify_report.json',dict(good_report,ok=False))
+    with pytest.raises(ValueError,match='export validation'):mod.make_plan(args,out)
+    write(root/'dense_bf16/densify_report.json',good_report)
+    write(root/'dense_bf16/config.json',cfg)
+    with pytest.raises(ValueError,match='config is quantized'):mod.make_plan(args,out)
+    write(root/'dense_bf16/config.json',dense_cfg)
     args.model=DEFAULT_MODEL
     with pytest.raises(ValueError,match='geometry'):mod.make_plan(args,out)
     args.model=MODEL

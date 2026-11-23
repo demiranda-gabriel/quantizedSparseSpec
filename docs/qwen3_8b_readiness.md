@@ -81,7 +81,9 @@ All three planners accept --model Qwen/Qwen3-8B. Omitted outputs/checkpoint/proo
 paths; 1.7B defaults retain their previous locations. Explicit paths are still validated and plan/source
 drift rejects resume. Native/aligned 8B defaults select k4 (1.7B retains k8); the 8B default k sweep is
 disabled to avoid silently including the rejected k8 variant. Marlin now handles both single-file and indexed sharded packed/reconstructed
-checkpoints; dense_bf16/ is preferred when present, otherwise quantize.py's dense/ is used. Every shard
+checkpoints; completed dense_bf16/ is required. quantize.py's dense/ still contains integer tensors despite
+save_compressed=False and is never a fallback. Run densify.py, which writes true BF16 weights, a validation
+report and DONE. The gate checks those completion/config/report records and fingerprints them. Every shard
 and index is fingerprinted, every requested tensor is header-validated, and GPU tensor reads are lazy.
 Checkpoint model identity/geometry/revision must agree with the selected pinned target; original
 quantizer revision unknown remains explicitly unknown. Repack/numerical/changed-input gates are unchanged.
@@ -95,22 +97,28 @@ From final_project, first generate the native proof and paired BF16 controls:
 code/scripts/hqsub.sh P2_native8b_k4_m70 hf 3 -- code/scripts/benchmark_native_scaling.py --model Qwen/Qwen3-8B --batches 8 --contexts 4096 --k 4 --k-sweep-cell '' --schedulers naive --index-capacity 512k --mem-fraction .70 --out results/P2/native_scaling_small_8b_m70_p28 --max-seconds 2700
 ```
 
-After queued quantization6987 completes, first test one layer; this alone does not authorize integration:
+After quantization, finish the true BF16 reconstruction before any Marlin gate:
 
 ```sh
-code/scripts/hqsub.sh P2_marlin8b_l0 hf 3 -- code/scripts/check_marlin_draft.py --model Qwen/Qwen3-8B --layers 0 --rows 8,16,32,64,128,256,640 --out results/P2/marlin_gate_8b_l0_p28 --max-seconds 2700
+code/scripts/hqsub.sh P2_densify8b quant 3 -- code/scripts/densify.py --model Qwen/Qwen3-8B --setting gptq-w4g128
+```
+
+Then first test one layer; this alone does not authorize integration:
+
+```sh
+code/scripts/hqsub.sh P2_marlin8b_l0 hf 3 -- code/scripts/check_marlin_draft.py --model Qwen/Qwen3-8B --layers 0 --rows 8,16,32,64,128,256,640 --out results/P2/marlin_gate_8b_l0_dense_v2 --max-seconds 2700
 ```
 
 Then all36 layers in a separate resumable output directory:
 
 ```sh
-code/scripts/hqsub.sh P2_marlin8b_all hf 3 -- code/scripts/check_marlin_draft.py --model Qwen/Qwen3-8B --layers all --rows 8,16,32,64,128,256,640 --out results/P2/marlin_gate_8b_all_p28 --max-seconds 2700
+code/scripts/hqsub.sh P2_marlin8b_all hf 3 -- code/scripts/check_marlin_draft.py --model Qwen/Qwen3-8B --layers all --rows 8,16,32,64,128,256,640 --out results/P2/marlin_gate_8b_all_dense_v2 --max-seconds 2700
 ```
 
 Only after full-model Marlin PASS and the matching native stride5 kernel PASS:
 
 ```sh
-code/scripts/hqsub.sh P2_aligned8b_k4 hf 3 -- code/scripts/benchmark_aligned_w4.py --model Qwen/Qwen3-8B --manifest results/P2/marlin_gate_8b_all_p28/marlin_manifest.json --native-gate results/P2/native_scaling_small_8b_m70_p28/capacity_kernel_gate/result.json --batch 8 --contexts 4096 --k 4 --reserve-gib 5 --out results/P2/aligned_w4_8b_p28 --max-seconds 2700
+code/scripts/hqsub.sh P2_aligned8b_k4 hf 3 -- code/scripts/benchmark_aligned_w4.py --model Qwen/Qwen3-8B --manifest results/P2/marlin_gate_8b_all_dense_v2/marlin_manifest.json --native-gate results/P2/native_scaling_small_8b_m70_p28/capacity_kernel_gate/result.json --batch 8 --contexts 4096 --k 4 --reserve-gib 5 --out results/P2/aligned_w4_8b_dense_v2 --max-seconds 2700
 ```
 
 The three-arm role/replay/poisoned-suffix gates, matched graph banks, target byte checks and raw ledgers

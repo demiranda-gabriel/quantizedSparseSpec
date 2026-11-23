@@ -29,8 +29,16 @@ def make_plan(a,out):
     quant_prov=json.loads((root/'config_qspec.json').read_text())
     if quant_prov.get('model')!=model or quant_prov.get('model_revision','unknown') not in ('unknown',revision):
         raise ValueError('Checkpoint model/revision differs from selected model')
+    dense_dir=root/'dense_bf16'
+    if not (dense_dir/'DONE').is_file():
+        raise ValueError('Completed dense_bf16 export required; run scripts/densify.py first. dense/ may still contain packed integer weights.')
+    dense_cfg=json.loads((dense_dir/'config.json').read_text())
+    densify=json.loads((dense_dir/'densify_report.json').read_text())
+    if dense_cfg.get('quantization_config') or any(dense_cfg[key]!=target[key] for key in SHAPE_KEYS):
+        raise ValueError('dense_bf16 config is quantized or differs from selected model')
+    if (densify.get('bits'),densify.get('group'),densify.get('layers_checked'))!=(4,128,cfg['num_hidden_layers']*7) or not 1<=densify.get('max_distinct',0)<=16 or not all(densify.get(key) is True for key in ('ok','embed_unchanged','lm_head_unchanged')):
+        raise ValueError('dense_bf16 export validation is incomplete or failed')
     packed,packed_headers=inventory(root/'packed')
-    dense_dir=root/('dense_bf16' if (root/'dense_bf16').exists() else 'dense')
     dense,dense_headers=inventory(dense_dir)
     layout=validate_headers(cfg,packed_headers,dense_headers)
     layers=list(range(cfg['num_hidden_layers'])) if a.layers=='all' else sorted(set(map(int,a.layers.split(','))))
@@ -46,7 +54,8 @@ def make_plan(a,out):
               'vllm/model_executor/layers/quantization/utils/marlin_utils.py',
               'vllm/model_executor/layers/quantization/compressed_tensors/schemes/compressed_tensors_wNa16.py',
               'compressed_tensors/compressors/quantized_compressors/pack_quantized.py']
-    paths=[*[Path(p) for p in packed['files']+dense['files']],root/'packed/config.json',root/'config_qspec.json',*[site/p for p in selected]]
+    paths=[*[Path(p) for p in packed['files']+dense['files']],root/'packed/config.json',root/'config_qspec.json',
+           dense_dir/'config.json',dense_dir/'densify_report.json',dense_dir/'DONE',*[site/p for p in selected]]
     cache_path=out/'file_fingerprints.json';cache=json.loads(cache_path.read_text()) if cache_path.exists() else {}
     artifacts={}
     for path in paths:
