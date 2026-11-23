@@ -189,7 +189,18 @@ def markdown(result):
                 v=c['metrics']['capped_length'];ci=v['paired_ratio_ci95']
                 value=f"{v['paired_ratio']:.3f} "+(f"[{ci[0]:.3f}, {ci[1]:.3f}]" if ci else '(CI unavailable)')+f"; n={c['n_paired_problems']}"
             lines.append(f"| {label} | {st['n_samples']}/{st['n_problems']} | {st['accuracy']:.1%} | {st['capped_length']['mean']:.1f}/{st['capped_length']['median']:.1f} | {st['truncation_rate']:.1%} | {st['has_think_end_rate']:.1%} | {value} |")
-        lines+=['','Accuracy/truncation/thinking-end differences and their CIs, pairing coverage and protocol settings are in summary.json.','']
+        lines+=['','Paired effects (arm minus target; rates in percentage points, lengths in tokens):','',
+          '| Arm | Accuracy delta [95% CI] | Length delta [95% CI] | Truncation delta [95% CI] | Thinking-end delta [95% CI] |',
+          '|---|---:|---:|---:|---:|']
+        for a in g['arms']:
+            c=a['comparison_to_target']
+            if not c or not c.get('metrics'):continue
+            effects=[]
+            for name in METRICS:
+                v=c['metrics'][name];scale=1 if name=='capped_length' else 100;ci=v['ci95']
+                effects.append(f"{v['difference']*scale:.2f} "+(f"[{ci[0]*scale:.2f}, {ci[1]*scale:.2f}]" if ci else '(CI unavailable)'))
+            lines.append('| '+a['setting']['arm']+':'+a['setting']['bits']+' | '+' | '.join(effects)+' |')
+        lines+=['','Full settings, unmatched coverage and the secondary ratio of paired token totals are in summary.json.','']
     lines+=['## Input coverage','']
     for x in result.get('coverage',{}).get('inputs',[]):
         lines.append(f"- {x['path']}: {x['status']}, {x['samples']}/{x.get('expected_samples','?')} samples")
