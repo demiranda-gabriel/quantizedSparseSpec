@@ -24,3 +24,11 @@ def test_reference_outlier_is_reported_as_a_failure_without_loosening():
 def test_nonfinite_and_wrong_shape_rejected():
     with pytest.raises(ValueError):probe.metrics(torch.tensor([float('nan')]),torch.ones(1))
     with pytest.raises(ValueError):probe.metrics(torch.ones(2),torch.ones(1))
+
+
+def test_diagnostic_creates_nested_output_and_preserves_evidence(tmp_path):
+    out=tmp_path/'not_yet_created'/'nested';report=dict(status='DIAGNOSTIC_ONLY_NOT_A_GATE',cases=[])
+    probe.save_diagnostic(out,report)
+    assert json.loads((out/'diagnostic.json').read_text())==report
+    with pytest.raises(ValueError,match='Preserve existing'):probe.save_diagnostic(out,report)
+    with pytest.raises(ValueError,match='cannot publish a gate'):probe.save_diagnostic(tmp_path/'not_a_gate',dict(status='PASS'))

@@ -29,6 +29,13 @@ def metrics(got,reference):
         worst_index=index,worst_got=float(g.reshape(-1)[worst]),worst_reference=float(r.reshape(-1)[worst]))
 
 
+def save_diagnostic(out,report):
+    if report.get('status')!='DIAGNOSTIC_ONLY_NOT_A_GATE':raise ValueError('Diagnostic cannot publish a gate result')
+    out=Path(out);out.mkdir(parents=True,exist_ok=True)
+    if (out/'diagnostic.json').exists():raise ValueError('Preserve existing diagnostic; use fresh output')
+    atomic_json(out/'diagnostic.json',report)
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--plan',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
@@ -110,7 +117,7 @@ def main():
         torch.cuda.synchronize()
     finally:
         torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction=old_reduced;torch.backends.cuda.matmul.allow_tf32=old_tf32
-    atomic_json(a.out/'diagnostic.json',dict(status='DIAGNOSTIC_ONLY_NOT_A_GATE',source_plan_fingerprint=plan['fingerprint'],
+    save_diagnostic(a.out,dict(status='DIAGNOSTIC_ONLY_NOT_A_GATE',source_plan_fingerprint=plan['fingerprint'],
         layer=a.layer,projection=a.projection,rows=a.rows,N=N,K=K,seed=seed,exact_checks=exact,cases=cases,
         tolerance_unchanged=TOLERANCES['dense_bf16'],torch=torch.__version__,cuda=torch.version.cuda,vllm=vllm.__version__,
         marlin_binary_sha256=expected,gpu=torch.cuda.get_device_name(),fp32_reference_allow_tf32=False,
