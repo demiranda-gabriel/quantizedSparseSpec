@@ -21,9 +21,10 @@ There are two materially different deliverables:
   token row to the correct weight copy within every projection. Estimated **29–54 engineer-hours total**,
   before optional matched quant-only controls, an 8B checkpoint, or tensor parallelism.
 
-Do not implement either before the Tuesday decision. Job 5843's full/BaseScheduler graph+async unit executed successfully through inference, then
-failed JSON serialization; no timing/raw-output result was committed. Pillar graph+async remains
-untested. Thus no paired throughput result is available at design time. Use it to judge whether the native A100 execution
+Do not implement either before the Tuesday decision. The corrected graph/async job5852 now has two greedy full/Pillar pairs saved, including Pillar async
+execution, with100% measured query-token graph capture. Observed Pillar/full workload ratios are.673/.610;
+the sampled cohort and full native correctness gate remain pending. These partial results supersede
+job5843's full-path serialization failure. Use it to judge whether the native A100 execution
 path is healthy and how much timing uncertainty remains. A sparse-only slowdown alone does not prove
 W4 cannot help, but the present evidence does not justify a rushed engine integration.
 
@@ -205,8 +206,8 @@ That external config is design input, not an already downloaded/pinned/calibrate
 payload plus a separate 0.580 GiB lm_head shard despite `tie_word_embeddings=true`. The native loader
 uses `load_state_dict(assign=True)` then device conversion without explicit post-load retying. Budget
 **3.784 GiB target / 4.461 GiB target+packed** until actual GPU storage aliasing is verified. Do not retie
-merely because the config says tied: first establish that reference head/embedding values are identical
-and that aliasing preserves target logits. This is a source/header-based conservative allowance, not
+merely because the config says tied: a read-only chunked comparison has now established that the two stored BF16 tensors are byte-identical
+(622,329,856 bytes), but post-load GPU storage aliasing and preservation of target logits must still be checked. This is a source/header-based conservative allowance, not
 an observed GPU pointer measurement. Avoid loading another copy of the packed checkpoint's BF16 embedding.
 
 The 1.7B artifact header directly confirms 0.65625 GiB packed block payload +0.0205078125 GiB scales.
