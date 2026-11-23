@@ -102,3 +102,42 @@ The v2 batch1 4k ratio anomaly is driven by a slower baseline, not faster sparse
 mean29.51ms and sparse draft24.78ms, versus roughly15.9–16.2ms and19.7–19.9ms at1k/8k/16k. Both model
 and host components increased. The stored trace cannot attribute this to clocks, contention or host
 load; do not infer a context-dependent kernel crossover without a controlled repeat/telemetry.
+
+## Synchronized cold-start buffer limit near16k
+
+At batch8 and L16384, v3 fails during Pillar warmup's first cold draft. `PillarCachePtr.from_kv_cache`
+initially loads the complete prefix as recent indices; the first synchronized cold wave needs more than
+8*16384 indices per flattened layer/head buffer. `MAX_TOTAL_DRAFT_KV_LEN=128*1024` with a strict `<`
+check is exceeded. This is separate from physical KV pool capacity, steady-state sparse budget, and
+VERIFY's256k index bound. Lazy/staggered native admission can run16k without this simultaneous cold wave.
+The public run_inference signature has no buffer-size knob; class constants feed JIT code and layouts.
+Upstream code and compiled sizes are retained. Preserve the original failed artifact and baseline's
+207valid16k target steps; no matching sparse16k c/v/o was measured there.
+
+A nearby two-unit supplement fits without native changes:
+
+```bash
+code/scripts/hqsub.sh D2_phases_15k hf 3 -- code/scripts/profile_sparsespec.py --batches 8 --contexts 15360 --out results/D/phases_b8_15k --max-seconds 2700
+```
+
+Report actual context bands.15360 is not16384. Its9eligible source prefixes produce a different first8
+cohort: aime2024:78 replaces math500:prealgebra/874 versus v3. Full/Pillar within the supplement remain
+matched; cross-context R/serializedS comparisons also reflect that cohort change.
+
+## Representativeness and native workload comparison
+
+Both this profiler and D2_native use BF16 TP1 with cuda_graph=False and async_cpu=False. Native custom
+FlashInfer/persistent attention, score and selection kernels remain enabled; those are independent of
+graph replay and host/GPU overlap switches. The profiler additionally synchronizes disjoint component
+scopes and uses bulk initial oracle admission with pure naive phase scheduling. Its c/v/o are measured
+costs of that eager serialized experiment, not intrinsic attention-kernel ratios or production bounds.
+At1k/4k/8k v3 native draft c remains about1.20–1.28, with serialized nativeS below1; this does not establish
+how an optimized graph/overlapped implementation would perform, nor a combined-W4 engine result.
+
+D2_native uses greedy mixed-phase scheduling and lazy oracle admission with only timing-boundary
+synchronization, the PyTorch sampler and per-round/request observability. Report its observed output
+tokens/engine-second alongside components as a less-instrumented eager workload comparison. Model
+load/warmup are excluded, initial prefill and partial-batch tails included. Peakactive8 is not constant
+batch8. Full/Pillar outputs and termination differ, strictparityFAIL, and repetitions/clock telemetry
+are absent. Neither experiment is optimized-production evidence. Exclude4/6input units from a requested-
+batch>=8 cohort; aggregate matched completed8input chunks by total tokens/total time, not mean ratios.
