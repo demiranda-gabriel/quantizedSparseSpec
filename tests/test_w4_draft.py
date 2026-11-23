@@ -1,0 +1,225 @@
+"""P2.7 CPU gates: proof rejection, quantized reference routing and target isolation."""
+import copy
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+from safetensors.torch import save_file
+
+from qspec.marlin_gate import marlin_permutation,scale_permutation
+from qspec.w4_draft import (LAYOUT,TOLERANCES,AlignedWeightRoleDispatcher,PackedDraftLinear,
+    ReferenceDequantBackend,assert_target_unchanged,build_detached_view,load_manifest,
+    projection_layout,reserve_w4_resources,target_snapshot)
+from qspec.w4_overlay import implementation_patch,materialize_overlay
+
+
+def fp(x):return hashlib.sha256(json.dumps(x,sort_keys=True).encode()).hexdigest()
+def write(path,obj):path.write_text(json.dumps(obj))
+def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def tiny_config():
+    return dict(hidden_size=128,head_dim=64,num_attention_heads=2,num_key_value_heads=2,
+                intermediate_size=256,num_hidden_layers=2,vocab_size=64)
+
+
+class TinyAttention(torch.nn.Module):
+    def __init__(self,h):
+        super().__init__();self.wqkv=torch.nn.Linear(h,3*h,bias=False);self.o_proj=torch.nn.Linear(h,h,bias=False)
+        self.q_norm=torch.nn.LayerNorm(64);self.k_norm=torch.nn.LayerNorm(64)
+    def forward(self,x):return self.o_proj(self.wqkv(x)[:,:x.shape[-1]].contiguous())
+
+
+class TinyMLP(torch.nn.Module):
+    def __init__(self,h,i):
+        super().__init__();self.w12=torch.nn.Linear(h,2*i,bias=False);self.down_proj=torch.nn.Linear(i,h,bias=False)
+    def forward(self,x):
+        gate,up=self.w12(x).chunk(2,-1);return self.down_proj(torch.nn.functional.silu(gate)*up)
+
+
+class TinyBlock(torch.nn.Module):
+    def __init__(self):
+        super().__init__();self.input_layernorm=torch.nn.LayerNorm(128);self.self_attn=TinyAttention(128)
+        self.post_attention_layernorm=torch.nn.LayerNorm(128);self.mlp=TinyMLP(128,256)
+    def forward(self,x):
+        x=x+self.self_attn(self.input_layernorm(x));return x+self.mlp(self.post_attention_layernorm(x))
+
+
+class TinyModel(torch.nn.Module):
+    def __init__(self):
+        super().__init__();self.config=tiny_config();self.embed_tokens=torch.nn.Embedding(64,128)
+        self.layers=torch.nn.ModuleList([TinyBlock(),TinyBlock()]);self.norm=torch.nn.LayerNorm(128)
+        self.lm_head=torch.nn.Linear(128,64,bias=False);self.lm_head.weight=self.embed_tokens.weight
+        self.kv_cache=SimpleNamespace(phase=0);self.to(dtype=torch.bfloat16);self.eval()
+    @property
+    def device(self):return self.embed_tokens.weight.device
+    def forward(self,ids):
+        x=self.embed_tokens(ids)
+        for layer in self.layers:x=layer(x)
+        return self.lm_head(self.norm(x))
+
+
+def encode(weight):
+    N,K=weight.shape;groups=weight.float().reshape(N,-1,128)
+    scales=(groups.abs().amax(-1)/7).clamp_min(1e-4).to(torch.bfloat16)
+    codes=(groups/scales.float()[...,None]).round().clamp(-8,7).to(torch.int8).reshape(N,K).numpy()
+    logical=(codes.T.astype(np.int16)+8).astype(np.uint32)
+    tiled=logical.reshape(K//16,16,N//16,16).transpose(0,2,1,3).reshape(K//16,N*16)
+    reordered=tiled.reshape(-1,1024)[:,marlin_permutation()].reshape(K//16,N*2,8)
+    packed=(reordered << (np.arange(8,dtype=np.uint32)*4)).sum(-1,dtype=np.uint32).view(np.int32)
+    perm=scale_permutation(K);sp=scales.float().T.numpy().copy().reshape(-1,len(perm))[:,perm].reshape(K//128,N)
+    return torch.from_numpy(packed),torch.from_numpy(sp).to(torch.bfloat16)
+
+
+def decode(packed,scales,N,K):
+    from qspec.marlin_gate import unpack_marlin,inverse_scales
+    codes=torch.from_numpy(unpack_marlin(packed.numpy(),N,K)).float()
+    original=torch.from_numpy(inverse_scales(scales.float().numpy(),N,K))
+    return (codes*original.repeat_interleave(128,dim=1)).to(torch.bfloat16)
+
+
+@pytest.fixture
+def bundle(tmp_path):
+    torch.manual_seed(1);model=TinyModel();layout=projection_layout(model.config);rows=[2,8]
+    abi=tmp_path/'vllm/_C.abi3.so';abi.parent.mkdir();abi.write_bytes(b'CPU fixture, not a production binary')
+    gate_layout={n:dict(N=N,K=K,parts=[]) for n,(N,K) in layout.items()}
+    cfg=dict(layers=[0,1],total_model_layers=2,rows=rows,layout=gate_layout,tolerances=copy.deepcopy(TOLERANCES),
+             source_quantization=dict(num_bits=4,group_size=128,symmetric=True),artifacts={str(abi):dict(sha256=sha(abi))})
+    plan=dict(config=cfg,source_hashes={});plan['fingerprint']=fp(plan)
+    manifest=dict(layout=LAYOUT,plan_fingerprint=plan['fingerprint'],full_model_artifact=True,
+                  source_model_revision='unknown',fusion_layout=gate_layout,layers={})
+    from qspec.w4_draft import ATTRS
+    for i,block in enumerate(model.layers):
+        tensors={}
+        for name,(parent,attribute) in ATTRS.items():
+            packed,scales=encode(getattr(getattr(block,parent),attribute).weight.detach())
+            tensors[name+'.weight_packed']=packed;tensors[name+'.weight_scale']=scales
+        folder=tmp_path/f'layer_{i:03}';folder.mkdir();path=folder/'marlin_weights.safetensors'
+        save_file(tensors,str(path),metadata=dict(layout=LAYOUT,plan_fingerprint=plan['fingerprint'],layer=str(i)))
+        artifact=dict(path=str(path),sha256=sha(path),bytes=path.stat().st_size);manifest['layers'][str(i)]=artifact
+        checks=[]
+        for name,(N,K) in layout.items():
+            outputs=[dict(rows=r,case=case,**{ref:dict(relative_l2=0.,max_scaled_error=0.) for ref in TOLERANCES}) for r in rows for case in ('random','changed_input_graph')]
+            checks.append(dict(projection=name,N=N,K=K,dense_weight_exact=True,official_packed_exact=True,
+                               code_round_trip_exact=True,scale_inverse_exact=True,output_checks=outputs))
+        write(folder/'result.json',dict(gate='PASS',layer=i,fingerprint=plan['fingerprint'],configuration=cfg,artifact=artifact,
+              checks=checks,runtime=dict(vllm='0.12.0',torch='2.9.0+cu128',cuda='12.8',capability=[8,0],use_atomic_add=False,use_fp32_reduce=True)))
+    write(tmp_path/'plan.json',plan);write(tmp_path/'marlin_manifest.json',manifest)
+    write(tmp_path/'summary.json',dict(status='PASS',fingerprint=plan['fingerprint'],full_model_artifact=True,completed_layers=[0,1]))
+    return SimpleNamespace(root=tmp_path,path=tmp_path/'marlin_manifest.json',model=model,manifest=manifest,plan=plan)
+
+
+def test_full_manifest_and_memory_budget(bundle):
+    proof=load_manifest(bundle.path,bundle.model.config,(2,));assert len(proof.layer_paths)==2
+    assert proof.source_revision=='unknown' and proof.packed_bytes>0
+    a=reserve_w4_resources(bundle.path,bundle.model.config,2,8,'w4')
+    b=reserve_w4_resources(bundle.path,bundle.model.config,2,8,'bf16_control')
+    assert a.reserved_model_bytes==b.reserved_model_bytes==a.target_bytes+a.packed_bytes+a.reserve_bytes
+    with pytest.raises(ValueError,match='minimum'):reserve_w4_resources(bundle.path,bundle.model.config,2,8,reserve_bytes=1)
+
+
+def test_partial_manifest_and_ungated_rows_reject(bundle):
+    m=copy.deepcopy(bundle.manifest);m['full_model_artifact']=False;write(bundle.path,m)
+    with pytest.raises(ValueError,match='full-model'):load_manifest(bundle.path,bundle.model.config,(2,))
+    write(bundle.path,bundle.manifest)
+    with pytest.raises(ValueError,match='row count'):load_manifest(bundle.path,bundle.model.config,(16,))
+
+
+def test_corrupt_artifact_and_missing_graph_proof_reject(bundle):
+    path=bundle.root/'layer_000/result.json';r=json.loads(path.read_text());r['checks'][0]['output_checks']=[c for c in r['checks'][0]['output_checks'] if c['case']!='changed_input_graph'];write(path,r)
+    with pytest.raises(ValueError,match='graph check'):load_manifest(bundle.path,bundle.model.config,(2,))
+    r['checks'][0]['output_checks']=[];write(path,r)
+    artifact=bundle.root/'layer_000/marlin_weights.safetensors'
+    with artifact.open('ab') as f:f.write(b'corrupt')
+    with pytest.raises(ValueError,match='changed'):load_manifest(bundle.path,bundle.model.config,(2,))
+
+
+def test_changed_tolerance_provenance_or_runtime_reject(bundle):
+    rpath=bundle.root/'layer_000/result.json';r=json.loads(rpath.read_text());r['runtime']['use_atomic_add']=True;write(rpath,r)
+    with pytest.raises(ValueError,match='execution proof'):load_manifest(bundle.path,bundle.model.config,(2,))
+    plan=copy.deepcopy(bundle.plan);plan['config']['tolerances']['dense_bf16']['relative_l2']=1.
+    plan['fingerprint']=fp({k:v for k,v in plan.items() if k!='fingerprint'});write(bundle.root/'plan.json',plan)
+    m=copy.deepcopy(bundle.manifest);m['plan_fingerprint']=plan['fingerprint'];write(bundle.path,m)
+    summary=json.loads((bundle.root/'summary.json').read_text());summary['fingerprint']=plan['fingerprint'];write(bundle.root/'summary.json',summary)
+    with pytest.raises(ValueError,match='tolerances'):load_manifest(bundle.path,bundle.model.config,(2,))
+
+
+def test_view_with_reference_dequant_keeps_target_and_aliases(bundle):
+    from safetensors import safe_open
+    proof=load_manifest(bundle.path,bundle.model.config,(2,));before=target_snapshot(bundle.model)
+    backend=ReferenceDequantBackend(decode)
+    def factory(i,name,old):
+        with safe_open(str(proof.layer_paths[i]),framework='pt',device='cpu') as f:
+            return PackedDraftLinear(f.get_tensor(name+'.weight_packed'),f.get_tensor(name+'.weight_scale'),old.out_features,old.in_features,(2,),backend)
+    view=build_detached_view(bundle.model,factory)
+    assert view.embed_tokens is bundle.model.embed_tokens and view.norm is bundle.model.norm
+    assert view.lm_head.weight is bundle.model.embed_tokens.weight
+    assert view.kv_cache is bundle.model.kv_cache
+    with torch.inference_mode():
+        ids=torch.tensor([1,2]);original=bundle.model(ids).clone();draft=view(ids).clone()
+    assert not torch.equal(original,draft)
+    assert_target_unchanged(bundle.model,before)
+    assert all(isinstance(b.self_attn.wqkv,torch.nn.Linear) for b in bundle.model.layers)
+    assert all(isinstance(b.self_attn.wqkv,PackedDraftLinear) for b in view.layers)
+
+
+def test_bf16_no_quant_detached_view_is_bitwise_control(bundle):
+    before=target_snapshot(bundle.model);view=build_detached_view(bundle.model,lambda i,name,old:old)
+    with torch.inference_mode():
+        for ids in (torch.tensor([1,2]),torch.tensor([3,4])):assert torch.equal(bundle.model(ids),view(ids))
+    assert_target_unchanged(bundle.model,before)
+
+
+def test_factory_mutating_target_bytes_fails_closed(bundle):
+    def bad(i,name,old):
+        with torch.no_grad():old.weight.add_(1)
+        return old
+    with pytest.raises(RuntimeError,match='target'):build_detached_view(bundle.model,bad)
+
+
+class Wrapper:
+    def __init__(self,name,cache):
+        self.name=name;self.kv_cache=cache;self.device=torch.device('cpu');self.num_total_tokens=0
+        self.num_captured_tokens=0;self.num_padded_tokens=0;self.captured_bsz=np.array([2]);self.calls=[]
+    def register_input(self,**kwargs):self.calls.append('register')
+    def __call__(self,**kwargs):self.calls.append('forward');self.num_total_tokens+=2;return self.name
+
+
+def test_role_dispatch_mixed_and_stale_roles_fail_closed():
+    cache=SimpleNamespace(phase=0);t=Wrapper('BF16',cache);d=Wrapper('W4',cache);r=AlignedWeightRoleDispatcher(t,d)
+    for roles in (['DRAFT','VERIFY'],['DRAFT','NORMAL'],['STALL'],['unknown']):
+        with pytest.raises(ValueError):r.set_request_roles(roles)
+    with pytest.raises(RuntimeError):r()
+    for roles,expected in ((['NORMAL','VERIFY'],'BF16'),(['DRAFT','STALL'],'W4'),(['VERIFY'],'BF16')):
+        r.set_request_roles(roles);r.register_input()
+        with pytest.raises(RuntimeError):r.set_request_roles(['DRAFT'])
+        assert r()==expected
+    assert r.num_total_tokens==6 and r.kv_cache is cache
+
+
+def test_packed_linear_rejects_ungated_rows_and_dtypes(bundle):
+    proof=load_manifest(bundle.path,bundle.model.config,(2,))
+    from safetensors import safe_open
+    with safe_open(str(proof.layer_paths[0]),framework='pt',device='cpu') as f:
+        p=f.get_tensor('o_proj.weight_packed');s=f.get_tensor('o_proj.weight_scale')
+    layer=PackedDraftLinear(p,s,128,128,(2,),ReferenceDequantBackend(decode))
+    with torch.inference_mode():
+        with pytest.raises(ValueError,match='shape'):layer(torch.randn(3,128,dtype=torch.bfloat16))
+        with pytest.raises(ValueError,match='BF16'):layer(torch.randn(2,128))
+
+
+def test_real_patch_and_overlay_are_tested_source(tmp_path):
+    project=Path(__file__).resolve().parents[2]
+    patch=project/'code/third_party_patches/sparsespec_aligned_w4_impl.patch'
+    assert patch.read_text()==implementation_patch(project)
+    before=sha(project/'code/third_party/SparseSpec/serve/run.py')
+    overlay,info=materialize_overlay(project,tmp_path/'overlay_run')
+    assert (overlay/'serve/model/w4_draft.py').read_text()==(project/'code/qspec/w4_draft.py').read_text()
+    assert sha(project/'code/third_party/SparseSpec/serve/run.py')==before
+    assert materialize_overlay(project,tmp_path/'overlay_run')[1]==info
+    with (overlay/'serve/model/w4_draft.py').open('a') as f:f.write('\n#modified\n')
+    with pytest.raises(ValueError,match='changed'):materialize_overlay(project,tmp_path/'overlay_run')
