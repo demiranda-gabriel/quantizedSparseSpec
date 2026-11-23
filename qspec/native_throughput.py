@@ -4,6 +4,12 @@ import copy,math
 from .sparsespec_check import fingerprint
 
 
+def graph_counters(model):
+    """Graph bucket sizes are NumPy scalars; snapshot only native JSON integers."""
+    return {name:int(getattr(model,name)) for name in
+            ('num_total_tokens','num_captured_tokens','num_padded_tokens')}
+
+
 def make_plan(parent, *, parent_path, source_hashes, execution='graph-async', sampler='warped', suite='all'):
     if execution not in ('graph-async','eager') or sampler not in ('warped','native') or suite not in ('all','greedy','sampled'):
         raise ValueError('Unknown throughput variant')

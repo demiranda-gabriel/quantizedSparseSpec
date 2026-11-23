@@ -6,6 +6,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from qspec.generation import PROJECT,atomic_json
 from qspec.sparsespec_build import assert_compute_node,assert_cuda_major,source_revisions
 from qspec.sparsespec_check import MODEL,fingerprint
+from qspec.native_throughput import graph_counters
 
 
 def main():
@@ -48,11 +49,11 @@ def main():
         if sum(r.len_oracle_ctx for r in reqs)>=kv_pool.capacity*kv_pool.page_size:raise RuntimeError('Insufficient original-batch KV capacity')
         warm=[Request(item['prompt_token_ids'],cfg['warmup_tokens']) for item in unit['inputs']]
         original_run(model,kv_pool,warm,**kwargs);torch.cuda.synchronize();original_seed(unit['seed'])
-        counters={k:getattr(model,k) for k in ('num_total_tokens','num_captured_tokens','num_padded_tokens')}
+        counters=graph_counters(model)
         torch.cuda.reset_peak_memory_stats();phase['measured']=True;start=time.perf_counter()
         result=original_run(model,kv_pool,reqs,**kwargs);torch.cuda.synchronize()
         runtime.update(engine_seconds=time.perf_counter()-start,peak_active=phase['peak_active'],peak_cuda_bytes=torch.cuda.max_memory_allocated(),
-            graph_token_counts={k:getattr(model,k)-v for k,v in counters.items()},
+            graph_token_counts={k:count-counters[k] for k,count in graph_counters(model).items()},
             captured_banks=model.captured_bsz.tolist() if model.captured_bsz is not None else [],
             graph_pool_memory_reserved_bytes=torch.cuda.memory_reserved())
         phase['measured']=False;return result

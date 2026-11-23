@@ -60,3 +60,21 @@ remain available, with native EOS/cap limitations. No grades or new correctness 
 Output label: `production-config native throughput, correctness strict FAIL as before`. Original native
 strict parity remains FAIL. Both toggles may alter numerical trajectories; a throughput improvement is
 not a cache-correctness certificate, target-distribution equality or a combined-W4 engine result.
+
+## Serialization-only correction after the first GPU unit
+
+The original first full/BaseScheduler unit completed graph+async inference on A100, then failed
+JSON output because graph padding counters inherited NumPy int64 from captured bucket sizes.
+`graph_counters` now snapshots native Python integers before computing measured deltas. The engine,
+sampler, cohort, seeds, graph banks and timer boundaries are unchanged. A CPU regression writes these
+NumPy-derived counters through the actual atomic JSON writer;8 tests pass. No full result was committed
+by the failed unit, and Pillar graph+async remains untested. Preserve the old log/FAILED artifact.
+
+Source fingerprints intentionally change; resume the corrected experiment in a fresh directory:
+
+```bash
+code/scripts/hqsub.sh D2_graph_async_v2 hf 3 -- code/scripts/benchmark_native_graph.py --out results/D/graph_async_throughput_v2 --max-seconds 2700
+```
+
+Subsequent resumes use that exact corrected command. Old preflight plans for other variants also need
+fresh output directories if used after this source update.

@@ -1,6 +1,20 @@
 import copy
 import pytest
-from qspec.native_throughput import make_plan,summarize
+from qspec.native_throughput import make_plan,summarize,graph_counters
+
+
+def test_numpy_graph_bucket_counters_serialize_through_worker_writer(tmp_path):
+    import json
+    import numpy as np
+    from types import SimpleNamespace
+    from qspec.generation import atomic_json
+    model=SimpleNamespace(num_total_tokens=5,num_captured_tokens=np.int64(5),num_padded_tokens=np.int64(1))
+    before=graph_counters(model)
+    model.num_total_tokens=18345;model.num_captured_tokens=np.int64(18345);model.num_padded_tokens=np.int64(1551)
+    after=graph_counters(model);delta={k:count-before[k] for k,count in after.items()}
+    assert all(type(value) is int for value in delta.values())
+    output=tmp_path/'result.json';atomic_json(output,dict(graph_token_counts=delta))
+    assert json.loads(output.read_text())['graph_token_counts']==dict(num_total_tokens=18340,num_captured_tokens=18340,num_padded_tokens=1550)
 
 
 def parent():
