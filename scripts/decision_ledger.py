@@ -68,8 +68,8 @@ def main():
     ap.add_argument("--out", default=str(FP / "results/decision"))
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    T = load_timing(FP / "results/C/vllm_bf16/timing.jsonl")
-    Q = load_timing(FP / "results/C/vllm_w4g128/timing.jsonl")
+    T = load_timing(FP / "results/C/vllm_bf16_v2/timing.jsonl")
+    Q = load_timing(FP / "results/C/vllm_w4g128_v2/timing.jsonl")
     C = load_components(FP / "results/C/components/components.jsonl")
     ER = pooled_ER(a.summaries, a.rho)
 
