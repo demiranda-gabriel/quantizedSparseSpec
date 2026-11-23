@@ -106,3 +106,51 @@ def test_duplicate_or_corrupt_plan_rejected():
 def test_mixed_iteration_label_must_match_actual_request_counts():
     r=record('pillar');r['iteration_records'][0]['request_phases']={'DRAFT':1,'VERIFY':1}
     with pytest.raises(ValueError,match='phase label'):reconstruct(r)
+
+
+def test_acceptance_scenarios_include_stall_and_boundary_wall_without_nested_cuda():
+    plan,rs=bundle();pair=analyze(plan,rs)['pairs'][0];s=pair['acceptance_sensitivity']
+    assert s['method']=='pure_phase_host_loop_cycle'
+    assert s['phase_host_loop_ms']==dict(draft=2.,verify=2.,stall=2.)
+    assert s['boundary_ms_per_loop']==pytest.approx(5.)
+    assert s['cycle_ms']==pytest.approx(70.) # 8*2+2+2 + 10*5; includes STALL
+    assert s['observed_R_at_fixed_cycle']['speedup']==pytest.approx(1.)
+    assert pair['scenario_S_R6p5']==pytest.approx(6.5/7)
+    assert pair['scenario_S_R7p5']==pytest.approx(7.5/7)
+    assert s['scenarios'][0]['conditional_tokens_per_second']==pytest.approx(2*6.5/.07)
+
+
+def test_mixed_scheduler_scenario_does_not_invent_pure_verify_costs():
+    plan,rs=bundle();p=rs[2]
+    p['iteration_records'][0].update(phase='mixed',request_phases={'DRAFT':1,'VERIFY':1})
+    p['phases']['mixed']=copy.deepcopy(p['phases']['verify'])
+    p['phases']['draft'].update(iterations=7,fraction=.7)
+    p['phases']['draft']['host_loop_ms']['n']=7;p['phases']['draft']['model_device_ms']['n']=7
+    p['request_phase_fractions']=dict(DRAFT=.75,VERIFY=.15,STALL=.1)
+    pair=analyze(plan,rs)['pairs'][0];s=pair['acceptance_sensitivity']
+    assert s['method']=='fixed_observed_phase_mix' and s['phase_host_loop_ms'] is None
+    assert s['cycle_ms']==pytest.approx(70.) and pair['scenario_S_R6p5']==pytest.approx(6.5/7)
+
+
+def test_k4_cannot_report_impossible_R6p5_or_R7p5():
+    plan,rs=bundle();rs[2]['unit']['k']=4
+    rs[2].update(mean_proposals=4.,E_R=4.,mean_accepted=3.,proposal_acceptance=.75)
+    plan['fingerprint']=fingerprint({k:v for k,v in plan.items() if k!='fingerprint'})
+    for r in rs:r['fingerprint']=plan['fingerprint']
+    pair=analyze(plan,rs)['pairs'][0]
+    assert pair['scenario_S_R6p5'] is None and pair['scenario_S_R7p5'] is None
+    assert all('impossible' in r['reason'] for r in pair['acceptance_sensitivity']['scenarios'])
+
+
+def test_pair_requires_same_device_derived_pool_when_provenance_is_present():
+    plan,rs=bundle()
+    rs[1]['preflight']=dict(gpu_total_bytes=40_000_000_000,estimated_native_capacity=200000,kv_bytes_per_token=114688)
+    with pytest.raises(ValueError,match='pool provenance'):analyze(plan,rs)
+    rs[2]['preflight']=dict(rs[1]['preflight'],estimated_native_capacity=210000)
+    with pytest.raises(ValueError,match='pool differs'):analyze(plan,rs)
+
+
+def test_partial_proposals_make_fixed_full_k_scenarios_unavailable():
+    plan,rs=bundle();rs[2].update(mean_proposals=7.,proposal_acceptance=6/7)
+    pair=analyze(plan,rs)['pairs'][0]
+    assert pair['scenario_S_R6p5'] is None and pair['acceptance_sensitivity']['method']=='unavailable'

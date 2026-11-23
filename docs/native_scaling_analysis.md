@@ -6,7 +6,7 @@ The existing queued producer is unchanged. No kernel/model code, environment or 
 Once the controller has written its plan, run from final_project:
 
 ```sh
-code/envs/hf/.venv/bin/python code/scripts/analyze_native_scaling.py --run results/P2/native_scaling_small --out results/P2/native_scaling_small_analysis
+code/envs/hf/.venv/bin/python code/scripts/analyze_native_scaling.py --run results/P2/native_scaling_small_m70 --out results/P2/native_scaling_small_m70_audit
 ```
 
 For the full grid, use its run directory and a separate analysis directory. Analysis can be rerun as
@@ -40,6 +40,22 @@ async VERIFY→STALL→DRAFT slot; aligned all-STALL iterations are not dropped.
 Finite window endpoints can cut cycles, so observed output/loop counts need not equal E[R]/(k+2).
 The measured-minus-steady residual is a diagnostic, not a correctness test.
 
+The JSON/Markdown/CSV also report fixed-cost sensitivity at E[R]=6.5 and7.5. For pure-phase windows,
+`C_cycle = k*D_host + V_host + STALL_host + (k+2)*boundary_ms_per_loop`, where the measured engine
+wall outside the saved disjoint host spans is amortized over its loops. Then
+`S_scenario(R) = R*T_full_loop/(C_cycle*full_slots_per_request_per_loop)`.
+This includes async waits in the phase where the host experiences them. Never add nested CUDA
+model-event times to these host spans. In the first m70 naive window STALL averages8.862ms;
+dropping it or substituting only CUDA draft/verify times substantially changes the denominator.
+
+Mixed-phase windows do not identify pure VERIFY/STALL costs. Their scenario retains the observed
+phase mix and uses `(k+2)*mean_loop_ms`; the method is explicit in JSON. Both methods hold costs,
+contexts, graph banks and async behavior fixed when changing R; real acceptance can change those
+costs. These are sensitivity scenarios, not measured reasoning speed. Scenarios with R>k+1 (both
+requested values at k4) are unavailable. The observed endpoint speedup always remains separate.
+When runtime preflight provenance is present, paired arms must also report identical physical
+device memory, KV bytes/token and estimated pool capacity.
+
 The producer exports round count/mean proposals/E[R]/acceptance but not a raw verifier-output ledger.
 The analyzer checks those aggregate identities and labels their audit limit; it cannot independently
 replay acceptance or verify emitted tokens. It reports the difference between endpoint output slots
@@ -53,5 +69,5 @@ event span. Context ranges and startup layout remain visible rather than treatin
 
 One finite synthetic window is not an independent-run sample. No iteration bootstrap, confidence
 interval, causal regime claim or reasoning acceptance claim is manufactured. Native strict correctness
-remains FAIL regardless of any speedup cell. The Marlin ABI/repack gate remains a later conditional
-task; this analysis does not implement quantized inference.
+remains FAIL regardless of any speedup cell. Standalone Marlin gates have their separate evidence;
+this analysis does not implement quantized inference.

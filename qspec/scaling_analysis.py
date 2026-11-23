@@ -108,6 +108,41 @@ def reconstruct(result):
                 round_audit='Saved aggregates only; raw verification outputs/round ledger not exported by this producer.')
 
 
+def acceptance_sensitivity(full,pillar,expected=(6.5,7.5)):
+    """Conditional R sensitivity at fixed measured costs, not a reasoning-speed measurement.
+
+    Use disjoint host-loop spans, not nested model CUDA events. Add the measured boundary
+    remainder per loop so a balanced pure-phase cycle reproduces its engine wall exactly.
+    Mixed scheduling has no isolated VERIFY/STALL cost: retain its observed mix explicitly.
+    """
+    k=pillar['unit']['k'];R=pillar['E_R_saved'];phases=pillar['phase_summary']
+    eligible=R is not None and math.isclose(pillar['mean_proposals_saved'],k) and not pillar['request_phase_fractions'].get('NORMAL',0)
+    common=dict(assumption='Fixed k and measured per-cell loop costs/phase mix, contexts, graph banks and async behavior; changing R can change these in a real workload. Synthetic timing, no quality/exactness claim.',
+                k_plus_2=k+2,observed_R=R,observed_window_speedup=pillar['output_tokens_per_second']/full['output_tokens_per_second'])
+    if not eligible:
+        return dict(**common,method='unavailable',scenarios=[dict(R=x,speedup=None,reason='Not full-k steady request cycles') for x in expected])
+    boundary=pillar['wall_not_in_host_loop_spans_ms']/pillar['iterations']
+    if set(phases)=={'draft','verify','stall'}:
+        costs={name:phases[name]['mean_host_loop_ms'] for name in ('draft','verify','stall')}
+        cycle=k*costs['draft']+costs['verify']+costs['stall']+(k+2)*boundary
+        model=dict(method='pure_phase_host_loop_cycle',phase_host_loop_ms=costs,
+            phase_counts={name:phases[name]['iterations'] for name in phases},
+            boundary_ms_per_loop=boundary,cycle_ms=cycle,
+            equation='cycle_ms = k*draft_host_ms + verify_host_ms + stall_host_ms + (k+2)*boundary_ms_per_loop')
+    else:
+        cycle=(k+2)*pillar['mean_loop_ms']
+        model=dict(method='fixed_observed_phase_mix',phase_host_loop_ms=None,cycle_ms=cycle,
+            observed_phase_loop_fractions={name:row['fraction'] for name,row in phases.items()},
+            equation='cycle_ms = (k+2)*observed_mean_loop_ms; pure verify/stall costs unavailable for mixed scheduling')
+    if not math.isfinite(cycle) or cycle<=0:raise ValueError('Nonpositive conditional cycle cost')
+    def scenario(x):
+        if not math.isfinite(x) or not 1<=x<=k+1:
+            return dict(R=x,speedup=None,reason='R must lie in [1,k+1]; this scenario is impossible at this k')
+        return dict(R=x,speedup=x*full['mean_loop_ms']/(cycle*full['output_slots_per_request_per_loop']),
+            conditional_tokens_per_second=pillar['unit']['batch']*x*1000/cycle)
+    return dict(**common,**model,scenarios=[scenario(x) for x in expected],observed_R_at_fixed_cycle=scenario(R))
+
+
 def analyze(plan,results):
     if fingerprint({k:v for k,v in plan.items() if k!='fingerprint'})!=plan['fingerprint']:raise ValueError('Corrupt plan')
     expected={u['name']:u for u in plan['units']}
@@ -136,6 +171,11 @@ def analyze(plan,results):
         f=full.get((u['batch'],u['context']))
         if not f:continue
         if u['seed']!=f['unit']['seed']:raise ValueError('Unmatched full/Pillar prompt seeds')
+        # All arms use the same fraction, but also check actual device-derived pool capacity.
+        raw_f=seen[f['unit']['name']].get('preflight');raw_p=seen[u['name']].get('preflight')
+        if (raw_f is None)!=(raw_p is None):raise ValueError('Unmatched pool provenance')
+        if raw_f is not None and any(raw_f[key]!=raw_p[key] for key in ('gpu_total_bytes','estimated_native_capacity','kv_bytes_per_token')):
+            raise ValueError('Full/Pillar physical device or KV pool differs')
         rate_ratio=p['output_tokens_per_second']/f['output_tokens_per_second']
         loop_ratio=p['mean_loop_ms']/f['mean_loop_ms']
         exact=(p['output_slots_per_request_per_loop']/f['output_slots_per_request_per_loop'])/loop_ratio
@@ -150,8 +190,12 @@ def analyze(plan,results):
                      'Window endpoints can cut cycles; round R is saved aggregate, not independently replayed.']
         if not math.isclose(f['output_slots_per_request_per_loop'],1.,rel_tol=1e-6,abs_tol=1e-6):
             warnings.append('Full output slots/request/loop differ from one; inspect boundary/pipeline accounting.')
+        sensitivity=acceptance_sensitivity(f,p)
+        scenario_values={str(row['R']):row['speedup'] for row in sensitivity['scenarios']}
         pairs.append(dict(batch=u['batch'],context=u['context'],k=k,scheduler=u['scheduler'],
                           measured_speedup=rate_ratio,exact_loop_identity_speedup=exact,
+                          acceptance_sensitivity=sensitivity,
+                          scenario_S_R6p5=scenario_values['6.5'],scenario_S_R7p5=scenario_values['7.5'],
                           full_ms_per_loop=f['mean_loop_ms'],pillar_ms_per_loop=p['mean_loop_ms'],loop_time_ratio=loop_ratio,
                           full_output_per_request_per_loop=f['output_slots_per_request_per_loop'],
                           pillar_output_per_request_per_loop=p['output_slots_per_request_per_loop'],

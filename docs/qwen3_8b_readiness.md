@@ -22,6 +22,12 @@ a separately reviewed tile fix and a fresh source-specific gate. No upstream pat
 
 ## Memory admission estimate
 
+GPU follow-up: the first1.7B native512k run OOMed at.85 while capturing its fixed graph banks.
+The native-only .85 table below is an earlier CPU admission estimate, not validated graph-fit
+evidence. Use --mem-fraction .70 for new native runs, including the command below; the observed
+failure shows that the native wrapper/graph reserve estimate needs GPU validation. Aligned runs
+have their separate explicit target+packed+reserve charge and must pass their own capture gates.
+
 The following uses exactly40,000,000,000 physical bytes,mem_fraction=.85,k4,warm32,decode256,
 and512k draft/verify index extents. A100 marketing capacity must not be substituted for the device's
 actual total_memory; runtime pool/index checks remain authoritative. These are analytic planning
@@ -86,7 +92,7 @@ submissions; run only when slots are available, at most3 jobs in flight, at most
 From final_project, first generate the native proof and paired BF16 controls:
 
 ```sh
-code/scripts/hqsub.sh P2_native8b_k4 hf 3 -- code/scripts/benchmark_native_scaling.py --model Qwen/Qwen3-8B --batches 8 --contexts 4096 --k 4 --k-sweep-cell '' --schedulers naive --index-capacity 512k --out results/P2/native_scaling_small_8b_p28 --max-seconds 2700
+code/scripts/hqsub.sh P2_native8b_k4_m70 hf 3 -- code/scripts/benchmark_native_scaling.py --model Qwen/Qwen3-8B --batches 8 --contexts 4096 --k 4 --k-sweep-cell '' --schedulers naive --index-capacity 512k --mem-fraction .70 --out results/P2/native_scaling_small_8b_m70_p28 --max-seconds 2700
 ```
 
 After queued quantization6987 completes, first test one layer; this alone does not authorize integration:
@@ -104,7 +110,7 @@ code/scripts/hqsub.sh P2_marlin8b_all hf 3 -- code/scripts/check_marlin_draft.py
 Only after full-model Marlin PASS and the matching native stride5 kernel PASS:
 
 ```sh
-code/scripts/hqsub.sh P2_aligned8b_k4 hf 3 -- code/scripts/benchmark_aligned_w4.py --model Qwen/Qwen3-8B --manifest results/P2/marlin_gate_8b_all_p28/marlin_manifest.json --native-gate results/P2/native_scaling_small_8b_p28/capacity_kernel_gate/result.json --batch 8 --contexts 4096 --k 4 --reserve-gib 5 --out results/P2/aligned_w4_8b_p28 --max-seconds 2700
+code/scripts/hqsub.sh P2_aligned8b_k4 hf 3 -- code/scripts/benchmark_aligned_w4.py --model Qwen/Qwen3-8B --manifest results/P2/marlin_gate_8b_all_p28/marlin_manifest.json --native-gate results/P2/native_scaling_small_8b_m70_p28/capacity_kernel_gate/result.json --batch 8 --contexts 4096 --k 4 --reserve-gib 5 --out results/P2/aligned_w4_8b_p28 --max-seconds 2700
 ```
 
 The three-arm role/replay/poisoned-suffix gates, matched graph banks, target byte checks and raw ledgers

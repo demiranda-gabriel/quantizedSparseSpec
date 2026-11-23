@@ -1,13 +1,16 @@
 # P2.2 native graph/async scaling
 
-CPU planning/tests are complete; GPU validation is pending. P2.1 evidence is in
+First GPU audit: the512k reference gate and full baseline pass, but mem_fraction.85 exhausts
+memory during Pillar graph capture. Use the corrected.70 commands below with fresh output paths.
+The existing runner supports this configuration directly; no fingerprinted producer or upstream
+code change is required. P2.1 evidence is in
 `coord/reviews/P2_hypothesis_codex.md`. This benchmark measures the native engine's synthetic
 scaling surface, not quality, exactness or combined W4 execution. Prior native strict FAIL remains.
 
 From final_project, Claude can submit the whole resumable grid:
 
 ```sh
-code/scripts/hqsub.sh P2_scaling hf 3 -- code/scripts/benchmark_native_scaling.py --out results/P2/native_scaling_512k --max-seconds 2700
+code/scripts/hqsub.sh P2_scaling_grid_m70 hf 3 -- code/scripts/benchmark_native_scaling.py --mem-fraction .70 --out results/P2/native_scaling_512k_m70 --max-seconds 2700
 ```
 
 Repeat that identical command to resume. At most one controller may own an output directory.
@@ -21,7 +24,7 @@ its completed siblings. Frozen source/config mismatches require a fresh output d
 A small first GPU check, with an independent output directory, is:
 
 ```sh
-code/scripts/hqsub.sh P2_scaling_small hf 3 -- code/scripts/benchmark_native_scaling.py --batches 8 --contexts 2048 --k-sweep-cell '' --out results/P2/native_scaling_small --max-seconds 2700
+code/scripts/hqsub.sh P2_scaling_small_m70 hf 3 -- code/scripts/benchmark_native_scaling.py --batches 8 --contexts 2048 --k-sweep-cell '' --mem-fraction .70 --out results/P2/native_scaling_small_m70 --max-seconds 2700
 ```
 
 Then inspect the reference gate and full/naive/greedy results before launching the full grid. For
@@ -35,6 +38,19 @@ diff in third_party_patches. No upstream files are edited. Three draft and three
 gate checks actual k+1 query strides against the upstream BF16 reference and exact TopK near the
 score-buffer tail. Every model unit also validates estimated/actual pool capacity, configured
 index bounds and loaded source identities before running.
+
+The initial.85 run allocated a30.40GiB pool on the observed39.4935GiB A100. Pillar additionally
+retains1.96875GiB of512k draft/score buffers (three copies each), request state and workspaces.
+Both arms capture the fixed12-bank policy twice, through640 rows, even at b8; the log shows about
+1.760GiB capture growth. Both Pillar units failed at the second640-row graph's eager BF16 head,
+requesting186MiB with157.25MiB free. Decode timing never began; this is not a measured slow cell.
+
+At.70 both arms calculate the same229179-page pool instead of284641 pages, freeing5.924GiB on
+that device. The pool remains fully resident and allocator cache settings are unchanged. Do not
+compare an.85 full baseline with a.70 Pillar result: rerun both under the same configuration.
+The smaller pool means some long/big cells are explicit capacity skips, not timing observations.
+On that GPU the conservative grid admission bound fits b8 through16k,b16 through8k,b32 through4k,
+and b64 at2k. Actual allocation and captured-bank/runtime guards still decide each unit.
 
 All requests are admitted using the unchanged oracle capacity checks, repeated before the first
 forward. Prompts are seeded random token IDs of equal length and differ by request. Per-request
