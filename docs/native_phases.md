@@ -73,3 +73,7 @@ CUDA compilation/execution runs on login. CPU gate: tests/test_native_phases.py.
 Context length follows B3's committed-prefix convention and includes the pending token. It is
 not the cached-L convention of a vLLM prefill API timer. The reported v is sparse-specific because
 it includes native score work; do not reuse it as a common bare-target v for quant-only drafts.
+
+Prefill uses32 tokens/request per native chunk in both modes, bounding the full-vocabulary
+warper temporaries at batch8. Initial prefill is excluded from target/decode cycles. This does
+not change the one-token draft or k+1-token verification query geometry of measured phases.

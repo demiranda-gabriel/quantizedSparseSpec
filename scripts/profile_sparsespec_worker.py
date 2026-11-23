@@ -112,7 +112,7 @@ def main():
     start=time.perf_counter()
     outputs=native.run_inference(requests,model_name=MODEL,max_batch_size=unit['batch'],tp_ranks=1,
         mem_fraction=.85,cuda_graph=False,async_cpu=False,kv_cache=unit['mode'],admit_policy='oracle',
-        batch_policy='naive',chunk_size=256,clip_length=unit['context']+cfg['cap'],dtype='bfloat16',
+        batch_policy='naive',chunk_size=cfg['prefill_chunk_size'],clip_length=unit['context']+cfg['cap'],dtype='bfloat16',
         spec_stride=cfg['k'],budget_ratio=cfg['budget'],num_min_budget=128,temperature=cfg['temperature'])
     runtime.update(total_inference_seconds=time.perf_counter()-start,torch=torch.__version__,cuda=torch.version.cuda,
                    flashinfer=flashinfer.__version__,gpu=torch.cuda.get_device_name())

@@ -71,7 +71,7 @@ def main():
             candidates.append(t)
     if len(candidates)<max(batches):raise ValueError(f'Only{len(candidates)} eligible nonterminal prefixes at L{max(contexts)}; need{max(batches)} (lower --contexts if necessary)')
     cfg=dict(model=MODEL,revision=rev,sources=source_revisions(PROJECT/'code/third_party'),d1=str(a.d1.resolve()),
-        cap=a.max_new_tokens,k=8,budget=.05,temperature=.6,top_k=20,top_p=.95,eos_ids=eos,
+        cap=a.max_new_tokens,k=8,budget=.05,temperature=.6,top_k=20,top_p=.95,eos_ids=eos,prefill_chunk_size=32,
         seed=a.seed,context_band_width=a.context_band_width,min_samples=a.min_samples,
         parent_config_fingerprint=file_fingerprint(a.traces/'config.json'),
         scheduler='native naive (synchronized phases), oracle admission',cuda_graph=False,
