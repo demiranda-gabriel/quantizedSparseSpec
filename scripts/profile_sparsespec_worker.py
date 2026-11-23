@@ -4,7 +4,7 @@ import argparse,json,os,sys,time
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from qspec.generation import atomic_json,PROJECT
-from qspec.native_phases import PhaseRecorder
+from qspec.native_phases import PhaseRecorder,admit_oracle_batch
 from qspec.sparsespec_check import MODEL,fingerprint,round_accounting,validate_gate
 from qspec.sparsespec_build import assert_compute_node,assert_cuda_major,source_revisions
 
@@ -34,6 +34,10 @@ def main():
     from qspec.spec import warp_probs
     recorder=PhaseRecorder(torch.cuda)
     original_seed=native.setup_seed;native.setup_seed=lambda _:original_seed(unit['seed'])
+    original_admit=BaseScheduler.admit_requests
+    def admit(self,pending):
+        return admit_oracle_batch(self,pending,original_admit)
+    BaseScheduler.admit_requests=admit
 
     def sample(self,logits,sampling_metadata,clip_length):
         if self.tp_ranks!=1:raise ValueError('TP1 profile only')
@@ -119,6 +123,6 @@ def main():
     a.out.mkdir(parents=True,exist_ok=True)
     atomic_json(a.out/'result.json',dict(fingerprint=plan['fingerprint'],unit=unit,config=cfg,iterations=recorder.rows,
         runtime=runtime,raw_native_outputs=outputs,
-        scope='Serial synchronized parent wall spans; nested score/select/rejection CUDA event spans. Eager TP1, naive phase scheduler, PyTorch warped sampler. No combined-W4 cost.'))
+        scope='Serial synchronized parent wall spans; nested score/select/rejection CUDA event spans. Eager TP1, naive phase scheduler with bulk initial oracle admission, PyTorch warped sampler. No combined-W4 cost.'))
 
 if __name__=='__main__':main()

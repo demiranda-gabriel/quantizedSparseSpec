@@ -10,6 +10,22 @@ import time
 import numpy as np
 
 
+def admit_oracle_batch(scheduler, pending, admit_one):
+    """Component profiler only: fill available oracle slots before one forward.
+
+    Native admission intentionally breaks after one request. Equal-length inputs
+    consequently finish prefill on different iterations and never synchronize.
+    Repeat its unchanged capacity checks until full or no progress is possible.
+    """
+    if scheduler.admit_policy != 'oracle':
+        raise ValueError('Synchronized component profile requires oracle admission')
+    while pending and len(scheduler.active_requests) < scheduler.max_batch_size:
+        before = len(pending)
+        admit_one(scheduler, pending)
+        if len(pending) >= before:
+            break
+
+
 class PhaseRecorder:
     def __init__(self,cuda,clock=time.perf_counter):
         self.cuda=cuda;self.clock=clock;self.enabled=False;self.current=None;self.rows=[]

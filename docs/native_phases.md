@@ -77,3 +77,28 @@ it includes native score work; do not reuse it as a common bare-target v for qua
 Prefill uses32 tokens/request per native chunk in both modes, bounding the full-vocabulary
 warper temporaries at batch8. Initial prefill is excluded from target/decode cycles. This does
 not change the one-token draft or k+1-token verification query geometry of measured phases.
+
+## Batch8 admission correction (v3)
+
+The native oracle admits one request per iteration even with available capacity. With equal-length
+inputs this staggered prefill completion and all later speculative phases: v2 had **zero** pure
+batch8 verification iterations, while every verification-bearing iteration contained exactly one
+request's round. Relaxing sample-count/band filters cannot recover pure batch8 costs from that trace.
+
+The component profiler now repeats native oracle admission before the first forward until the initial
+batch is full or native admission makes no progress. Every capacity check and native request setup is
+retained. This runtime wrapper applies to full/Pillar and warmup/measurement; upstream and D2 correctness
+sources remain unchanged. Equal input lengths/chunks then synchronize prefill completion. Strict full-k,
+full-batch, nonterminal, post-cold, same-band eligibility remains unchanged. This is an explicitly
+synchronized component experiment, not throughput under the default production admission policy.
+
+Fresh batch8 rerun (do not resume v2 with changed sources):
+
+```bash
+code/scripts/hqsub.sh D2_phases_v3 hf 3 -- code/scripts/profile_sparsespec.py --batches 8 --out results/D/phases_v3 --max-seconds 2700
+```
+
+The v2 batch1 4k ratio anomaly is driven by a slower baseline, not faster sparse drafts: full target
+mean29.51ms and sparse draft24.78ms, versus roughly15.9–16.2ms and19.7–19.9ms at1k/8k/16k. Both model
+and host components increased. The stored trace cannot attribute this to clocks, contention or host
+load; do not infer a context-dependent kernel crossover without a controlled repeat/telemetry.

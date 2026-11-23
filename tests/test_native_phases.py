@@ -1,6 +1,31 @@
 import copy
 import pytest
-from qspec.native_phases import PhaseRecorder,cycles,summarize
+from qspec.native_phases import PhaseRecorder,cycles,summarize,admit_oracle_batch
+from types import SimpleNamespace
+
+
+def test_lazy_oracle_is_repeated_before_first_forward():
+    scheduler=SimpleNamespace(admit_policy='oracle',active_requests=[],max_batch_size=8)
+    pending=list(range(10))
+    def lazy(s,requests):s.active_requests.append(requests.pop(0))
+    admit_oracle_batch(scheduler,pending,lazy)
+    assert scheduler.active_requests==list(range(8)) and pending==[8,9]
+
+
+def test_bulk_admission_keeps_native_capacity_check_and_stops_on_no_progress():
+    scheduler=SimpleNamespace(admit_policy='oracle',active_requests=[],max_batch_size=8)
+    pending=list(range(8));calls=[]
+    def lazy(s,requests):
+        calls.append(1)
+        if len(s.active_requests)<3:s.active_requests.append(requests.pop(0))
+    admit_oracle_batch(scheduler,pending,lazy)
+    assert len(calls)==4 and len(scheduler.active_requests)==3 and len(pending)==5
+
+
+def test_synchronized_profile_rejects_other_admission_policy():
+    scheduler=SimpleNamespace(admit_policy='offloading')
+    with pytest.raises(ValueError,match='oracle'):
+        admit_oracle_batch(scheduler,[1],lambda *_:None)
 
 
 def row(phase,batch=1,**kw):

@@ -74,7 +74,7 @@ def main():
         cap=a.max_new_tokens,k=8,budget=.05,temperature=.6,top_k=20,top_p=.95,eos_ids=eos,prefill_chunk_size=32,
         seed=a.seed,context_band_width=a.context_band_width,min_samples=a.min_samples,
         parent_config_fingerprint=file_fingerprint(a.traces/'config.json'),
-        scheduler='native naive (synchronized phases), oracle admission',cuda_graph=False,
+        scheduler='native naive phases; repeat native oracle admission until initial batch full',cuda_graph=False,
         cost_partition='draft iterations c; verification model forward v INCLUDING score; remaining verify iteration o',
         source_hashes={p:fingerprint((PROJECT/'code'/p).read_text()) for p in
             ['scripts/profile_sparsespec.py','scripts/profile_sparsespec_worker.py','qspec/native_phases.py',
