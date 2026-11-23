@@ -57,13 +57,24 @@ def main():
                        c.get("traces_config_fingerprint"))
     if len({ident(c) for c in cfgs.values()}) != 1:
         raise SystemExit(f"incompatible run configs across --runs: {[ident(c) for c in cfgs.values()]}")
-    seen, traces_per_problem = set(), defaultdict(set)
+    if len({c.get("grid") for c in cfgs.values()}) != 1:
+        raise SystemExit("incompatible offline grids across --runs")
+    export_fp = {}                                                   # per-bits quantized export must be identical
+    for c in cfgs.values():
+        for bits, e in (c.get("quant_exports") or {}).items():
+            if export_fp.setdefault(bits, e["fingerprint"]) != e["fingerprint"]:
+                raise SystemExit(f"quant export for {bits} differs across --runs")
+    seen, traces_per_problem = {}, defaultdict(set)
     for r in roots:
         for p in sorted((Path(r) / "traces").glob("*.json")):
             d = json.loads(p.read_text())
+            sig = (d["trace_hash"], d["problem_id"], d["dataset"], d["sample_idx"], d["draft"], d["bits"], d["k"],
+                   d["budget"], d["model_revision"])
             if d["obs_id"] in seen:
-                continue                                                   # never double count an observation
-            seen.add(d["obs_id"]); n_files += 1
+                if seen[d["obs_id"]] != sig:
+                    raise SystemExit(f"conflicting artifacts for obs_id {d['obs_id']}: {seen[d['obs_id']]} vs {sig}")
+                continue                                                   # identical duplicate: count once
+            seen[d["obs_id"]] = sig; n_files += 1
             key0 = (d["draft"], d["bits"], d["k"], d["budget"])
             pid = (d["dataset"], d["problem_id"])                           # cluster = PROBLEM (samples pooled)
             traces_per_problem[key0 + pid].add(d["sample_idx"])
