@@ -1,0 +1,86 @@
+--- a/serve/run.py
++++ b/serve/run.py
+@@ -148,0 +149 @@
++    draft_weight_manifest: str | None = None,
+@@ -198,0 +200,9 @@
++    w4_budget = None
++    if draft_weight_manifest is not None:
++        if tp_ranks != 1 or kv_cache != "pillar" or batch_policy != "naive":
++            raise ValueError("Aligned W4 prototype requires TP1/pillar/naive")
++        from serve.model.w4_draft import reserve_w4_resources
++        w4_budget = reserve_w4_resources(
++            draft_weight_manifest, model_config, max_batch_size, spec_stride
++        )
++        model_size = w4_budget.reserved_model_bytes
+@@ -393,2 +403,6 @@
+-                model = CUDAGraphModelWrapper(model)
+-                if cuda_graph:
++                if w4_budget is not None:
++                    from serve.model.w4_draft import make_aligned_w4_dispatcher
++                    model = make_aligned_w4_dispatcher(model, kv_pool, w4_budget, cuda_graph)
++                else:
++                    model = CUDAGraphModelWrapper(model)
++                if cuda_graph and w4_budget is None:
+--- a/serve/scheduler/scheduler.py
++++ b/serve/scheduler/scheduler.py
+@@ -561,0 +562,2 @@
++                if hasattr(self.model, "set_request_roles"):
++                    self.model.set_request_roles([r.status for r in self.active_requests])
+--- /dev/null
++++ b/serve/model/w4_draft.py
+@@ -0,0 +1,55 @@
++"""P2.6 DESIGN CONTRACT ONLY: implementation intentionally absent.
++
++The unapplied scaffold defines integration boundaries; it cannot run a W4 engine.
++"""
++import torch
++
++
++def reserve_w4_resources(manifest, model_config, max_batch_size, spec_stride):
++    """Validate full P2.5 manifest; reserve conservative target/W4/buffer/graph bytes.
++
++    Return an object with reserved_model_bytes; all geometry, ABI and headroom checks
++    must fail closed. See docs/P2_aligned_w4_integration.md before implementing.
++    """
++    raise NotImplementedError("P2.6 resource budget is a design contract")
++
++
++class PackedDraftLinear(torch.nn.Module):
++    def __init__(self, artifact, projection, rows, workspace):
++        super().__init__()
++        raise NotImplementedError("Load validated persistent P2.5 Marlin tensors")
++
++    def forward(self, x):
++        raise NotImplementedError("Call frozen uint4b8/BF16/full-K ABI, no repack")
++
++
++def make_aligned_w4_dispatcher(target, kv_pool, budget, graph_enabled):
++    """Build registry-safe draft view; preserve target and share its BF16 history KV.
++
++    Target/DRAFT wrappers have fixed weight pointers and separate graph banks for both
++    KV phases. No mutable role flag inside a previously captured graph is permitted.
++    """
++    raise NotImplementedError("P2.6 view/graph construction is a design contract")
++
++
++class AlignedWeightRoleDispatcher:
++    def set_request_roles(self, roles):
++        """Ignore STALL; DRAFT selects W4, NORMAL/VERIFY BF16; reject mixed weights."""
++        raise NotImplementedError("Pure-phase dispatcher only; no silent fallback")
++
++    def register_input(self, **kwargs):
++        raise NotImplementedError("Register chosen wrapper on the shared KV phase")
++
++    def __call__(self, **kwargs):
++        raise NotImplementedError("Execute chosen role's frozen-weight graph")
++
++    @property
++    def kv_cache(self):
++        raise NotImplementedError("Both role views must return the same KVPool")
++
++    @property
++    def device(self):
++        raise NotImplementedError("Expose existing scheduler interface")
++
++    # Runtime implementation must also expose combined query/capture/padding counters;
++    # keep per-role counters for audits. Never merge nested timings as independent costs.
