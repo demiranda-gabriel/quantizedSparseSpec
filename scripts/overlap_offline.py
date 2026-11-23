@@ -83,8 +83,12 @@ def main():
             path = out / "traces" / f"{oid}.json"
             if path.exists():
                 old = json.loads(path.read_text())
-                if old.get("trace_hash") != th:
-                    raise SystemExit(f"{path.name}: trace hash mismatch; refusing")
+                exp = dict(obs_id=oid, trace_hash=th, problem_id=tr["problem_id"], dataset=tr["dataset"],
+                           sample_idx=tr["sample_idx"], draft=name, bits=bits, k=a.k, model_revision=rev)
+                bad = {k: (old.get(k), v) for k, v in exp.items() if old.get(k) != v}
+                n = len(old.get("beta", []))
+                if bad or n == 0 or any(len(old.get(x, [])) != n for x in ("target_entropy", "token_id", "context_len")):
+                    raise SystemExit(f"{path.name}: existing observation does not match the plan {bad}; refusing")
                 done += 1; continue
             if a.time_budget_s and time.time() - t0 > a.time_budget_s:
                 print("time budget reached; resubmit to continue", flush=True); return

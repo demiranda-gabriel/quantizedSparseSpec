@@ -51,12 +51,27 @@ def main():
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     cells = defaultdict(lambda: defaultdict(lambda: [0.0, 0]))
     n_files = 0
-    for r in a.runs:
+    roots = sorted({str(Path(r).resolve()) for r in a.runs})          # duplicate roots counted once
+    cfgs = {r: json.loads((Path(r) / "run_config.json").read_text()) for r in roots}
+    ident = lambda c: (c["model"], c["model_revision"], json.dumps(c["sampling"], sort_keys=True), c["min_budget"],
+                       c.get("traces_config_fingerprint"))
+    if len({ident(c) for c in cfgs.values()}) != 1:
+        raise SystemExit(f"incompatible run configs across --runs: {[ident(c) for c in cfgs.values()]}")
+    seen, traces_per_problem = set(), defaultdict(set)
+    for r in roots:
         for p in sorted((Path(r) / "traces").glob("*.json")):
-            d = json.loads(p.read_text()); n_files += 1
+            d = json.loads(p.read_text())
+            if d["obs_id"] in seen:
+                continue                                                   # never double count an observation
+            seen.add(d["obs_id"]); n_files += 1
             key0 = (d["draft"], d["bits"], d["k"], d["budget"])
-            pid = (d["problem_id"], d["sample_idx"])
-            beta, ent, tid, ctx = (np.array(d[x]) for x in ("beta", "target_entropy", "token_id", "context_len"))
+            pid = (d["dataset"], d["problem_id"])                           # cluster = PROBLEM (samples pooled)
+            traces_per_problem[key0 + pid].add(d["sample_idx"])
+            beta, ent, tid, ctx = (np.array(d[x], dtype=float) for x in ("beta", "target_entropy", "token_id", "context_len"))
+            n = len(beta)
+            if not (len(ent) == len(tid) == len(ctx) == n) or not np.all(np.isfinite(beta)) or not np.all(np.isfinite(ent)) \
+                    or np.any(beta < -1e-6) or np.any(beta > 1 + 1e-6):
+                raise SystemExit(f"invalid arrays in {p}")
             for lo, hi in zip(ENT_BINS[:-1], ENT_BINS[1:]):
                 m = (ent >= lo) & (ent < hi)
                 c = cells[key0 + ("entropy", f"[{lo},{hi})")][pid]; c[0] += beta[m].sum(); c[1] += int(m.sum())
@@ -74,8 +89,9 @@ def main():
         if not groups:
             continue
         est, lo, hi = boot_mean(groups)
+        n_tr = sum(len(traces_per_problem[key[:4] + g]) for g in groups)
         rows.append(dict(draft=key[0], bits=key[1], k=key[2], budget=key[3], axis=key[4], bin=key[5],
-                         n_traces=len(groups), n_positions=int(sum(v[1] for v in groups.values())),
+                         n_problems=len(groups), n_traces=n_tr, n_positions=int(sum(v[1] for v in groups.values())),
                          mean_beta=est, ci_lo=lo, ci_hi=hi))
     (out / "overlap_summary.json").write_text(json.dumps(dict(files=n_files, self_verification_token_ids=sorted(sv_ids),
                                                               label="offline overlap diagnostic, not E[R]", rows=rows), indent=2))
