@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/serve/model/w4_draft.py
-@@ -0,0 +1,343 @@
+@@ -0,0 +1,354 @@
 +"""Aligned W4 draft view, also emitted verbatim as serve/model/w4_draft.py in P2.7.
 +
 +CPU-testable components do not initialize CUDA. Production construction requires a fully
@@ -54,6 +54,16 @@
 +    return {'wqkv':(q+2*kv,h),'o_proj':(h,q),'w12':(2*i,h),'down_proj':(h,i)}
 +
 +
++def fusion_parts(config):
++    h=int(_value(config,'hidden_size','dim'));d=int(_value(config,'head_dim'))
++    q=int(_value(config,'num_attention_heads','num_qo_heads'))*d;kv=int(_value(config,'num_key_value_heads','num_kv_heads'))*d
++    i=int(_value(config,'intermediate_size'))
++    return {'wqkv':[dict(name='self_attn.q_proj',N=q,K=h),dict(name='self_attn.k_proj',N=kv,K=h),dict(name='self_attn.v_proj',N=kv,K=h)],
++            'o_proj':[dict(name='self_attn.o_proj',N=h,K=q)],
++            'w12':[dict(name='mlp.gate_proj',N=i,K=h),dict(name='mlp.up_proj',N=i,K=h)],
++            'down_proj':[dict(name='mlp.down_proj',N=h,K=i)]}
++
++
 +@dataclass(frozen=True)
 +class ValidatedManifest:
 +    path: Path
@@ -91,6 +101,7 @@
 +    if set(cfg['layout'])!=set(PROJECTIONS) or set(m.get('fusion_layout',{}))!=set(PROJECTIONS):raise ValueError('Projection set mismatch')
 +    for name,(N,K) in layout.items():
 +        if N%64 or K%128 or (cfg['layout'][name]['N'],cfg['layout'][name]['K'])!=(N,K):raise ValueError('Model/projection geometry mismatch')
++        if cfg['layout'][name].get('parts')!=fusion_parts(config)[name]:raise ValueError('Native fusion order/parts mismatch')
 +        if m['fusion_layout'][name]!=cfg['layout'][name]:raise ValueError('Manifest fusion layout differs from gate')
 +    binaries=[v['sha256'] for p,v in cfg['artifacts'].items() if p.endswith('/vllm/_C.abi3.so')]
 +    if len(binaries)!=1:raise ValueError('Missing/ambiguous Marlin binary identity')
