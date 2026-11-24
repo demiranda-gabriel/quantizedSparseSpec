@@ -140,6 +140,8 @@ class CoverageDiagnostic:
             def store(i):return self.journal.put(f'{self.attempt}:{group[i].real_entry["observation_id"]}',bits[offsets[i]:offsets[i+1]],journal_dir,f'row{i}')
             with ThreadPoolExecutor(max_workers=3) as writers:state_refs=list(writers.map(store,range(B)))
         artifacts=[]
+        if self.selection['controls']:
+            path=directory/'future_protected_KV_bits.npz';self.budget.npz(path,actual=current.numpy(),reference=expected.numpy());artifacts.append(path)
         for kind,rows in dict(verify=actual_rows,**scores).items():
             path=directory/(kind+'_supports.npz');self.save_support(path,rows);artifacts.append(path)
         aliases={};unique={'verify':raws['verify']}

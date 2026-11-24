@@ -105,6 +105,8 @@ def test_native_meta_default_interventions_preserve_actual_state(tmp_path,monkey
     case=diagnostic.cases[0];assert torch.equal(state,pool._physical_mem_gpu) and saved_phase==pool.phase
     assert case['verify_path']['M']==8*Q and case['verify_path']['phase']==phase
     assert case['future_intervention']['protected_KV']['bitwise_equal']
+    with np.load(tmp_path/'cases/case00000/future_protected_KV_bits.npz') as saved:
+        assert saved['actual'].dtype==np.uint16 and np.array_equal(saved['actual'],saved['reference'])
     for kind in ('normal_matched','normal_single','normal_single_repeat','future_verify'):
         rr=[r for r in case['rows'] if r['comparison']==kind]
         assert len(rr)==8*(Q//2 if kind=='future_verify' else Q)
