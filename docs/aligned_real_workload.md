@@ -41,3 +41,11 @@ code/envs/hf/.venv/bin/python code/scripts/prepare_aligned_real_workload.py --sa
 Actual30-problem preparation and14 CPU tests pass. Fingerprint
 e034f7fa9caca4f898ccaaa999ff8e6dfc4ed77ff261ad3d6ed0a7c761152e7f.
 Next boundary: stochastic project warp/exact batched rejection and native real refill/retirement execution.
+
+The stochastic math boundary now passes16 CPU tests, including a30,000-sequence two-token joint-law
+check. `real_sampling.verify_batched` consumes actual warped p/q and independent per-observation
+proposal/target/accept/correction streams, accepts with min(1,p/q), and samples the positive residual
+on first rejection. Categorical CDFs use FP64 and handle u=0/zero-mass plateaus explicitly. The native
+adapter may pass a separately sampled target bonus. EOS/cap clipping happens before cache rollback;
+accepted-EOS/cap prefixes do not falsely count a later correction or bonus. This establishes the pure
+sampling law, not the native GPU/cache or W4-to-q connection. Those remain separate gates.
