@@ -228,7 +228,7 @@ def run(plan,out):
         native.run_inference([],model_name=cfg['model'],max_batch_size=8,tp_ranks=1,mem_fraction=cfg['mem_fraction'],
             cuda_graph=True,async_cpu=False,kv_cache='pillar',admit_policy='oracle',batch_policy='naive',chunk_size=32,
             clip_length=512,dtype='bfloat16',spec_stride=8,budget_ratio=cfg['budget'],num_min_budget=cfg['min_budget'],
-            temperature=.6,result_dir=None,draft_weight_manifest=cfg['draft_manifest'],draft_weight_mode='bf16_sparse',draft_reserve_bytes=unit['reserve_bytes'])
+            temperature=.6,result_dir=None,draft_weight_manifest=cfg['draft_manifest'],draft_weight_mode='bf16_control',draft_reserve_bytes=unit['reserve_bytes'])
     except Complete:pass
     else:raise RuntimeError('Pillar diagnostic boundary not reached')
     comparisons,sources=compare_outputs(plan,out,state['reports'])

@@ -37,13 +37,25 @@ def main():
         if path.exists() and json.loads(path.read_text())!=plan:raise ValueError('Changed Pillar control plan; use fresh output')
         atomic_json(path,plan)
         if a.dry_run:print(json.dumps(dict(status='CPU_PLAN_ONLY',fingerprint=plan['fingerprint'],groups=len(plan['controls']),forwards=sum(len(x['variants']) for x in plan['controls']))));return
+        if (out/'FAILED.json').exists():raise RuntimeError('Pillar control failed; inspect FAILED.json and use a reviewed fresh root')
         if (out/'DONE').exists():print(json.dumps(dict(status='already_complete')));return
         assert_compute_node();env=build_environment(PROJECT,PROJECT/'build_cache/sparsespec/native')
         env['PYTHONPATH']=os.pathsep.join([plan['native_plan']['config']['overlay_path'],str(PROJECT/'code'),env['PYTHONPATH']])
         env.update(LOCAL_RANK='0',LOCAL_WORLD_SIZE='1',PYTHONOPTIMIZE='0',VLLM_MARLIN_USE_ATOMIC_ADD='0',CUDA_LAUNCH_BLOCKING='0')
         with (out/'worker.log').open('a') as log:
-            subprocess.run([str(PROJECT/'code/envs/sparsespec/.venv/bin/python'),str(PROJECT/'code/scripts/pillar_verify_worker.py'),
-                '--plan',str(path),'--out',str(out)],env=env,cwd=PROJECT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=2400)
+            try:
+                subprocess.run([str(PROJECT/'code/envs/sparsespec/.venv/bin/python'),str(PROJECT/'code/scripts/pillar_verify_worker.py'),
+                    '--plan',str(path),'--out',str(out)],env=env,cwd=PROJECT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=2400)
+                if not (out/'DONE').exists():raise RuntimeError('Worker exited without its diagnostic DONE marker')
+            except subprocess.TimeoutExpired:
+                atomic_json(out/'PAUSED.json',dict(status='paused',fingerprint=plan['fingerprint'],
+                    reason='Worker allocation timeout; completed groups retained, resume identical command'))
+                print(json.dumps(dict(status='paused')));return
+            except Exception as error:
+                atomic_json(out/'FAILED.json',dict(status='failed',fingerprint=plan['fingerprint'],
+                    error_type=type(error).__name__,error=str(error),returncode=getattr(error,'returncode',None),
+                    log=str(out/'worker.log'),resumable=False))
+                raise
 
 
 if __name__=='__main__':main()

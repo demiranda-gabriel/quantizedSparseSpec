@@ -205,3 +205,57 @@ def test_original_update_boundary_rejects_miswired_target_rows(monkeypatch):
     with pytest.raises(ValueError,match='different target row'):
         audit_native_update(scheduler,dict(token_indptr=list(range(0,73,9))),torch.zeros(72),torch.ones((72,1)),expected)
     assert scheduler.rejection_sampler is original
+
+
+def test_worker_startup_reaches_actual_resource_validator_with_loader_mode(tmp_path,monkeypatch):
+    import qspec.w4_draft as draft
+    from test_w4_draft import tiny_config
+    spec=importlib.util.spec_from_file_location('pillar_startup_test',ROOT/'scripts/pillar_verify_worker.py')
+    worker=importlib.util.module_from_spec(spec);spec.loader.exec_module(worker)
+    class Validated(Exception):pass
+    native=types.ModuleType('serve.run');seen={}
+    monkeypatch.setattr(draft,'load_manifest',lambda *a:types.SimpleNamespace(packed_bytes=128))
+    def inference(*args,**kwargs):
+        budget=draft.reserve_w4_resources(kwargs['draft_weight_manifest'],tiny_config(),kwargs['max_batch_size'],
+            kwargs['spec_stride'],mode=kwargs['draft_weight_mode'],reserve_bytes=kwargs['draft_reserve_bytes'])
+        seen.update(mode=budget.mode,cache=kwargs['kv_cache'],k=budget.stride)
+        raise Validated()
+    native.run_inference=inference
+    packages={n:types.ModuleType(n) for n in ('serve','serve.model')}
+    for m in packages.values():m.__path__=[]
+    packages['serve'].run=native
+    for n,m in (packages|{'serve.run':native,'serve.model.w4_draft':draft}).items():monkeypatch.setitem(sys.modules,n,m)
+    cfg=dict(overlay_files={},overlay_path=str(tmp_path),marlin_proof_files={},model='fake',mem_fraction=.85,
+        budget=.05,min_budget=128,draft_manifest='fake')
+    plan=dict(native_plan=dict(config=cfg,source_hashes={},units=[dict(arm='bf16_sparse',reserve_bytes=4*1024**3)]))
+    with pytest.raises(Validated):worker.run(plan,tmp_path)
+    assert seen==dict(mode='bf16_control',cache='pillar',k=8)
+
+
+@pytest.mark.parametrize('failure',['exit','launch','silent','timeout'])
+def test_controller_marks_terminal_worker_failures_and_preserves_timeout_resume(tmp_path,monkeypatch,failure):
+    import subprocess
+    from scripts import diagnose_pillar_verify as controller
+    plan=dict(fingerprint='unit',native_plan=dict(config=dict(overlay_path='overlay')),controls=[])
+    monkeypatch.setattr(controller,'make_plan',lambda:plan)
+    monkeypatch.setattr(controller,'assert_compute_node',lambda:None)
+    monkeypatch.setattr(controller,'build_environment',lambda *a:dict(PYTHONPATH='existing'))
+    monkeypatch.setattr(sys,'argv',['diagnose_pillar_verify.py','--out',str(tmp_path)])
+    calls=[]
+    def run(*a,**kw):
+        calls.append(a)
+        if failure=='exit':raise subprocess.CalledProcessError(1,a[0])
+        if failure=='launch':raise OSError('worker could not start')
+        if failure=='timeout':raise subprocess.TimeoutExpired(a[0],2400)
+        return types.SimpleNamespace(returncode=0)
+    monkeypatch.setattr(controller.subprocess,'run',run)
+    if failure=='timeout':
+        controller.main();assert (tmp_path/'PAUSED.json').exists() and not (tmp_path/'FAILED.json').exists()
+        controller.main();assert len(calls)==2
+    else:
+        with pytest.raises(Exception):controller.main()
+        record=json.loads((tmp_path/'FAILED.json').read_text())
+        assert record['fingerprint']=='unit' and record['resumable'] is False
+        assert record['error_type']=={'exit':'CalledProcessError','launch':'OSError','silent':'RuntimeError'}[failure]
+        with pytest.raises(RuntimeError,match='inspect FAILED'):controller.main()
+        assert len(calls)==1
