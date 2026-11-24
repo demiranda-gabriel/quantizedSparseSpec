@@ -16,7 +16,7 @@ def longer_inputs(tmp_path):
         lookup={r['entry']['observation_id']:r for r in rows}
         for i,r in enumerate(rows):
             length=49 if i==0 else 220 if i==1 else 31+i
-            r['entry']['prompt_token_ids']=[i+1]*length
+            r['entry']['prompt_token_ids']=[(i+j)%13+1 for j in range(length)]
         for probe,scene in scenes[run].items():
             for row in scene['prediction_scenes']['4']['group']:
                 P=len(lookup[row['id']]['entry']['prompt_token_ids']);row.update(P=P,kv=P+row['n']-1+8)
@@ -49,6 +49,7 @@ def test_factorial_uses_native_methods_and_identical_final_companions_pages(tmp_
         a=base['bootstrap']['rows'];b=peer['bootstrap']['rows']
         assert next(r for r in a if r['observation_id']==probe)==next(r for r in b if r['observation_id']==probe)
         assert [len(r['prompt']) for r in a]==[len(r['prompt']) for r in b]
+        assert all(x['prompt']!=y['prompt'] for x,y in zip(a,b) if x['observation_id']!=probe)
         assert all(r['metadata_phase']==0 for r in small['bootstrap']['expected_steps'])
         assert len(small['bootstrap']['expected_steps'])>len(base['bootstrap']['expected_steps'])
     def graph(**kwargs):
