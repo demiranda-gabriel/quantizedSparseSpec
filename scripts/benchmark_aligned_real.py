@@ -47,14 +47,14 @@ def make_plan(a,out):
                 nominal_model_bytes=budget.reserved_model_bytes,reserve_bytes=budget.reserve_bytes))
     cfg=dict(model=model,model_revision=revision,shape=shape,k=a.k,mem_fraction=a.mem_fraction,
         workload_path=str(a.workload.resolve()),workload_sha256=digest(a.workload),workload_fingerprint=workload['fingerprint'],
-        sampling=SAMPLING,diagnostic_cap=a.diagnostic_cap,arm_seconds=a.arm_seconds,
+        sampling=SAMPLING,diagnostic_cap=a.diagnostic_cap,arm_seconds=a.arm_seconds,cuda_launch_blocking=a.launch_blocking,
         source_revisions=source_revisions(PROJECT/'code/third_party'),native_gate=gate,draft_manifest=str(a.manifest.resolve()),
         marlin_plan_fingerprint=budget.manifest.plan_fingerprint,marlin_proof_files={str(p):digest(p) for p in sorted(proof_paths)},
         overlay_path=str(overlay),overlay_files=info['overlay_files'],overlay_identity=info['identity'],
         prefill_query_cap=256,draft_capacity=512*1024,verify_capacity=512*1024,budget=.05,min_budget=128,
         correctness='Actual-q sentinel and per-emitted-token target support recorded; independent dense teacher-forced gate required before target-law claim')
     names=['scripts/benchmark_aligned_real.py','scripts/aligned_real_worker.py','qspec/real_native.py','qspec/real_native_sampling.py',
-        'qspec/real_trace.py','qspec/real_sampling.py','qspec/real_workload.py','qspec/real_overlay.py','qspec/spec.py','qspec/grade.py',
+        'qspec/real_trace.py','qspec/real_sampling.py','qspec/real_workload.py','qspec/real_overlay.py','qspec/real_selection.py','qspec/spec.py','qspec/grade.py',
         'qspec/w4_draft.py','qspec/w4_overlay.py','qspec/w4_preflight.py','qspec/w4_runplan.py','qspec/native_models.py',
         'qspec/sparsespec_build.py','qspec/sparsespec_check.py','qspec/generation.py','qspec/runio.py',
         'third_party_patches/sparsespec_aligned_w4_impl.patch']
@@ -111,6 +111,7 @@ def main():
     p.add_argument('--mem-fraction',type=float,default=.85);p.add_argument('--reserve-gib',type=float)
     p.add_argument('--arm-seconds',type=int,default=1800);p.add_argument('--max-seconds',type=int,default=2700)
     p.add_argument('--diagnostic-cap',type=int);p.add_argument('--unit');p.add_argument('--dry-run',action='store_true')
+    p.add_argument('--launch-blocking',action='store_true',help='Diagnostic CUDA_LAUNCH_BLOCKING=1; saved in plan, unsuitable for throughput claims')
     p.add_argument('--out',type=Path,default=PROJECT/'results/P2/aligned_real_1p7b');a=p.parse_args()
     if not 300<=a.max_seconds<=2800:p.error('max-seconds300..2800')
     out=a.out.resolve();out.mkdir(parents=True,exist_ok=True);started=time.monotonic()
@@ -124,6 +125,7 @@ def main():
         env.update(PYTHONPATH=os.pathsep.join([plan['config']['overlay_path'],str(PROJECT/'code'),env['PYTHONPATH']]),
                    LOCAL_RANK='0',LOCAL_WORLD_SIZE='1',PYTHONOPTIMIZE='0',VLLM_MARLIN_USE_ATOMIC_ADD='0')
         env.pop('VLLM_MARLIN_INPUT_DTYPE',None)
+        env['CUDA_LAUNCH_BLOCKING']='1' if a.launch_blocking else '0'
         def interrupted(*ignored):raise KeyboardInterrupt()
         signal.signal(signal.SIGINT,interrupted);signal.signal(signal.SIGTERM,interrupted)
         for unit in plan['units']:

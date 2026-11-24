@@ -12,6 +12,7 @@ import torch
 from .real_sampling import RequestRNG,commit_round
 from .real_workload import RefillPool,trim_commit
 from .real_native_sampling import NativeRealSampler
+from .real_selection import SafeSelectionDispatcher,selection_safe_prepare_source
 
 
 def retirement_safe_source(source):
@@ -39,13 +40,14 @@ def terminal_normal(request,eos_ids,cap):
 
 
 class RealNativeEngine:
-    def __init__(self,model,kv_pool,workload,arm,batch,k,args,max_seconds):
+    def __init__(self,model,kv_pool,workload,arm,batch,k,args,max_seconds,selection_sink=None):
         from serve.request.request import Request
         from serve.scheduler.scheduler import BaseScheduler,stream_forward
         from serve.scheduler.spec_scheduler import SpecScheduler
         self.Request=Request;self.stream=stream_forward;self.model=model;self.kv_pool=kv_pool
         self.workload=workload;self.arm=arm;self.batch=batch;self.k=k;self.max_seconds=max_seconds
         self.pool=RefillPool(workload['entries'],batch);self.completed=[];self.rounds=[];self.iterations=[];self.serial=0
+        self.selection_sink=selection_sink;self.selection_trace=[];self.selection_checks=0
         self.eos_ids=set(workload['eos_ids']);self.cap=workload['sampling']['max_new_tokens']
         self.warp={n:workload['sampling'][n] for n in ('temperature','top_k','top_p')}
         self.args=dict(args,eos_token_id=list(self.eos_ids),temperature=self.warp['temperature'],async_cpu=True,
@@ -56,11 +58,14 @@ class RealNativeEngine:
         namespace={};exec(compile(retirement_safe_source(inspect.getsource(SpecScheduler.update_requests)),
             '<P2.9 live selected-pointer update>','exec'),SpecScheduler.update_requests.__globals__,namespace)
         safe_update=namespace['update_requests']
+        prepared={};exec(compile(selection_safe_prepare_source(inspect.getsource(SpecScheduler.prepare_forward_inputs)),
+            '<P2.9 selection ownership snapshot>','exec'),SpecScheduler.prepare_forward_inputs.__globals__,prepared)
         original_verify=SpecScheduler.verify_outputs
         class RealBase(BaseScheduler):
             def is_request_complete(self,request,check_idx=-1):return terminal_normal(request,engine.eos_ids,engine.cap)
         class RealSpec(SpecScheduler):
             update_requests=safe_update
+            prepare_forward_inputs=prepared['prepare_forward_inputs']
             def is_request_complete(self,request,check_idx=-1):
                 if request.status.name=='NORMAL':return terminal_normal(request,engine.eos_ids,engine.cap)
                 if request.status.name=='STALL' or (not self.async_on and request.status.name=='VERIFY'):
@@ -92,8 +97,18 @@ class RealNativeEngine:
     def new_scheduler(self,async_on):
         scheduler=self.scheduler_class(self.kv_pool,self.model,**dict(self.args,async_cpu=async_on))
         scheduler.sampler=self.sampler
-        if self.arm!='bf16_full':scheduler.rejection_sampler=self.sampler.reject
+        if self.arm!='bf16_full':
+            scheduler.rejection_sampler=self.sampler.reject
+            scheduler.spec_cache_class=SafeSelectionDispatcher(scheduler.spec_cache_class,scheduler,self.record_selection)
         return scheduler
+
+    def record_selection(self,event):
+        event=dict(event,completed_requests=len(self.completed),committed_request_rounds=len(self.rounds),iteration=len(self.iterations))
+        if event.get('live_verify_count',0)>0 and event['status']=='validated_prelaunch':self.selection_checks+=1
+        self.selection_trace.append(event);self.selection_trace=self.selection_trace[-32:]
+        if self.selection_sink and (event['status']=='failed' or event.get('retired_verify_count',0)>0 or
+                (event.get('live_verify_count',0)>0 and self.selection_checks<=4)):
+            self.selection_sink(dict(selection_checks=self.selection_checks,last_events=self.selection_trace))
 
     def reset_pipeline(self):self.last_ids=None;self.last_probs=None;self.last_metadata=None;self.snapshot_barrier=None
 

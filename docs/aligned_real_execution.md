@@ -62,3 +62,46 @@ as near ties but never exempt a row from either bound. Every EOS, completed fill
 prefix is included. Coverage or trace corruption fails closed. Per-observation checkpoints resume;
 only complete coverage can publish PASS. This certifies agreement within declared BF16 probability
 bounds, not bitwise model equivalence. Earlier strict greedy native FAIL remains a separate result.
+
+## Selection retirement correction
+
+The first GPU smoke failed in sparse selection. The original retirement filter removed dead pointer
+records but native Pillar still sized np.empty launch inputs by the previous VERIFY count. A partial
+retirement could leave uninitialized starts/lengths/k/pointers. The real adapter now compacts complete
+live VERIFY rows and uses that count for both topk and selected-index update grids. It delegates other
+cache methods unchanged. No CUDA source, minimum128 budget, selected counts or tolerance changed.
+
+Before launch it checks k<=effective length, per-request index and score extents, snapshot GPU-buffer
+identity, host/GPU index-indptr agreement, physical pages within the pool and equal to the live owner
+prefix, and selected pointers against live selected-buffer allocations with the required dtype/shape.
+The host KV array already built by native preparation is retained without another copy. Selected
+buffers are separate allocations from physical KV memory, so their pointers are checked against the
+live tensor owner; the physical page IDs receive a separate pool bound check. Cold/all-retired
+selection launches nothing. A bounded trace and initial/retirement progress snapshots locate the actual
+first failing round. Guard and diagnostic costs remain inside measured inference time.
+
+The actual upstream dispatcher has a deterministic CPU regression reproducer: eight previous VERIFY
+requests and seven filtered records launch eight rows, with a poisoned uninitialized tail. Tests also
+exercise short unequal contexts35-249, ks==length, partial/all retirement, and negative host guards.
+No-records-at-failure is not evidence of the first VERIFY: complete records are published only when
+the whole arm finishes. The first full-arm batch has only cap64 completions, making partial cap
+retirement a plausible trigger; the fixed GPU rerun remains required to establish the observed cause.
+
+Selection-only GPU repro (28 layers/eight KV heads, actual native kernels, no model weights):
+
+```sh
+code/scripts/hqsub.sh P2_real_selection_repro_r1 hf 3 -- code/scripts/repro_real_selection.py --out results/P2/real_selection_guard_repro_r1
+```
+
+It checks exact selected physical pages for all-live, one/several/all retired cases and rejects bad k,
+score bounds and selected pointers before launch. The child sets CUDA_LAUNCH_BLOCKING=1. Follow with:
+
+```sh
+code/scripts/hqsub.sh P2_real_sparse_fix1 hf 3 -- code/scripts/benchmark_aligned_real.py --batches 8 --diagnostic-cap 64 --arm-seconds 600 --unit b8_bf16_sparse --launch-blocking --out results/P2/aligned_real_1p7b_smoke_p29_fix1 --max-seconds 2700
+```
+
+Remove the unit selector to complete all three arms with the same plan. Failed old bundles remain
+untouched and cannot be resumed with changed sources. The launch-blocking flag is stored in the plan;
+these cap64/blocking numbers are diagnostics. Throughput runs use the default nonblocking mode and a
+fresh output directory. On failure the worker saves selection/iteration diagnostics and preserves the
+primary exception even if target-byte auditing also fails in a poisoned CUDA context.

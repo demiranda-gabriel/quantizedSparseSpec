@@ -57,12 +57,14 @@ def main():
         if target_count or draft_count!=(4*cfg['shape']['num_hidden_layers'] if unit['arm']=='w4_sparse' else 0):raise RuntimeError('Actual packed module role count failed')
         state['packed_module_counts']=dict(target=target_count,draft=draft_count)
         state['gate']=integration_preflight(model,kv_pool,batch=unit['batch'],k=unit['k'],vocab=cfg['shape']['vocab_size'],seed=20261124,cache_mode=unit['mode'])
-        engine=RealNativeEngine(model,kv_pool,workload,unit['arm'],unit['batch'],unit['k'],kwargs,cfg['arm_seconds']);state['engine']=engine
+        engine=RealNativeEngine(model,kv_pool,workload,unit['arm'],unit['batch'],unit['k'],kwargs,cfg['arm_seconds'],
+            selection_sink=lambda event:atomic_json(a.out/'selection_progress.json',event));state['engine']=engine
         engine.run();return engine.completed
     native.run_base_scheduler=run;native.run_spec_scheduler=run
     def timeout(*ignored):raise TimeoutError('Allocation interruption; partial arm cannot publish primary metrics')
     signal.signal(signal.SIGTERM,timeout);signal.signal(signal.SIGINT,timeout)
     a.out.mkdir(parents=True,exist_ok=True)
+    primary_error=None
     try:
         mode=dict(bf16_full='bf16_full',bf16_sparse='bf16_control',w4_sparse='w4')[unit['arm']]
         native.run_inference([],model_name=cfg['model'],max_batch_size=unit['batch'],tp_ranks=1,mem_fraction=cfg['mem_fraction'],
@@ -71,6 +73,7 @@ def main():
             dtype='bfloat16',spec_stride=unit['k'],budget_ratio=cfg['budget'],num_min_budget=cfg['min_budget'],temperature=.6,result_dir=None,
             draft_weight_manifest=cfg['draft_manifest'],draft_weight_mode=mode,draft_reserve_bytes=unit['reserve_bytes'])
     except (TimeoutError,MemoryError) as exc:
+        primary_error=exc
         engine=state.get('engine')
         partial=dict(status='infeasible_pool' if isinstance(exc,MemoryError) else 'partial_timeout',reason=str(exc),unit=unit,
             configuration=cfg,fingerprint=plan['fingerprint'],completed_scored=sum(r.real_entry['scored'] for r in engine.completed) if engine else 0,
@@ -78,8 +81,19 @@ def main():
         atomic_json(a.out/'partial.json',partial)
         if isinstance(exc,MemoryError):atomic_json(a.out/'result.json',partial);return
         raise
+    except BaseException as exc:
+        primary_error=exc;engine=state.get('engine')
+        atomic_json(a.out/'failure_diagnostics.json',dict(error_type=type(exc).__name__,error=str(exc),
+            selection_checks=engine.selection_checks if engine else 0,last_selection_events=engine.selection_trace if engine else [],
+            completed_requests=len(engine.completed) if engine else 0,request_rounds=len(engine.rounds) if engine else 0,
+            last_iterations=engine.iterations[-16:] if engine else []))
+        raise
     finally:
-        if state.get('model') is not None:assert_target_unchanged(state['model'].target.model,state['model'].target_weight_snapshot,True)
+        if state.get('model') is not None:
+            try:assert_target_unchanged(state['model'].target.model,state['model'].target_weight_snapshot,True)
+            except BaseException as audit_error:
+                if primary_error is None:raise
+                atomic_json(a.out/'target_audit_after_failure.json',dict(status='not_certified',error=str(audit_error),primary_error=str(primary_error)))
     engine=state['engine'];model=state['model'];tails=engine.scheduler.active_requests
     complete=[dict(entry=r.real_entry,output_ids=r.real_committed) for r in engine.completed]
     censored=[dict(entry=r.real_entry,output_ids=r.real_committed) for r in tails]
@@ -114,6 +128,7 @@ def main():
         role_graph_banks=model.role_banks,kv_capacity=int(engine.kv_pool.capacity),gpu_total_bytes=torch.cuda.get_device_properties(0).total_memory,
         charged_resources=dict(target_bytes=budget.target_bytes,packed_bytes=budget.packed_bytes,reserve_bytes=budget.reserve_bytes,total=budget.reserved_model_bytes),
         peak_cuda_bytes=torch.cuda.max_memory_allocated(),torch=torch.__version__,cuda=torch.version.cuda,flashinfer=flashinfer.__version__,
+        selection_checks=engine.selection_checks,last_selection_events=engine.selection_trace,
         diagnostic=cfg['diagnostic_cap'] is not None,correctness=cfg['correctness'])
     if trace_rows!=result['output_tokens']:raise RuntimeError('Emitted target-support coverage mismatch')
     atomic_json(a.out/'result.json',result)
