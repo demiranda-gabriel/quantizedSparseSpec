@@ -71,8 +71,10 @@ def audit_rows(probs,ptr,copy_rows,snapshots=None):
         if (start,end)!=(ptr[i],ptr[i+1]):raise ValueError('Snapshot row ownership differs')
         rows=snap.materialize()
         for row in range(start,end):
-            indices,values=rows[row];dense=torch.zeros(probs.shape[1],dtype=torch.float32)
-            dense[torch.as_tensor(indices.astype(np.int64))]=torch.as_tensor(values)
+            # Native run_inference sets the default device to CUDA. These arrays
+            # materialize on the host, independently of that ambient default.
+            indices,values=rows[row];dense=torch.zeros(probs.shape[1],dtype=torch.float32,device='cpu')
+            dense[torch.as_tensor(indices.astype(np.int64),device='cpu')]=torch.as_tensor(values,device='cpu')
             if not torch.equal(dense,expected[row].cpu()):raise ValueError('Snapshot probability row differs')
     starts=np.asarray(ptr[:-1],dtype=np.int32);counts=np.full(n,8,np.int32);dest=np.arange(n,dtype=np.int32)*8
     indices=torch.tensor([p+j for p in ptr[:-1] for j in range(8)],device=probs.device,dtype=torch.long)

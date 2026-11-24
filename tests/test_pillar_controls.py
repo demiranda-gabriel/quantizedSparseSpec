@@ -78,6 +78,17 @@ def test_snapshot_ownership_and_overwrite_are_independently_checked():
     with pytest.raises(ValueError,match='ownership'):audit_rows(torch.full((72,32),1/32),list(range(0,73,9)),copy_rows,[(snap,9*i+1,9*(i+1)) for i in range(8)])
 
 
+def test_host_snapshot_audit_ignores_non_cpu_default_device_and_dtype():
+    p=torch.full((72,32),1/32,dtype=torch.float32,device='cpu')
+    old_dtype=torch.get_default_dtype()
+    try:
+        torch.set_default_dtype(torch.bfloat16)
+        with torch.device('meta'):
+            result,gathered=audit_rows(p,list(range(0,73,9)),copy_rows)
+        assert result['status']=='PASS' and gathered.device.type=='cpu' and torch.equal(gathered,p[:64])
+    finally:torch.set_default_dtype(old_dtype)
+
+
 def native_harness(monkeypatch):
     nvtx=types.SimpleNamespace(range_push=lambda *a:None,range_pop=lambda:None)
     monkeypatch.setattr(torch.cuda,'synchronize',lambda:None);monkeypatch.setattr(torch.cuda.nvtx,'range_pop',lambda:None)
@@ -103,7 +114,7 @@ def native_harness(monkeypatch):
         def __init__(self,tokens,cap):
             self.token_ids=array.array('i',tokens);self.len_input=len(tokens);self.status=Role.NORMAL;self.kv_cache_ptr=None;self.len_draft_probs=0
         def attach_kv_pool(self,pool):
-            self.kv_cache_ptr=Cache(pool);self.draft_probs=torch.empty((16,32));buffers[self.draft_probs.data_ptr()]=self.draft_probs
+            self.kv_cache_ptr=Cache(pool);self.draft_probs=torch.empty((16,32),device='cpu');buffers[self.draft_probs.data_ptr()]=self.draft_probs
         @property
         def len_token_ids(self):return len(self.token_ids)
         @property
@@ -140,7 +151,7 @@ def native_harness(monkeypatch):
         def phase(self):return self.phase_idx
         def step(self):self.phase_idx^=1
         def alloc_page(self):return self._free_gpu.pop()
-        def output_snapshot(self,meta):return dict(dump_logits=torch.zeros((2,2,self.capacity),dtype=torch.float16))
+        def output_snapshot(self,meta):return dict(dump_logits=torch.zeros((2,2,self.capacity),dtype=torch.float16,device='cpu'))
     pool=Pool()
     class Model:
         def __init__(self):
@@ -152,13 +163,13 @@ def native_harness(monkeypatch):
         def __call__(self,**kw):
             assert self._registered is self.target;self._registered=None;self.calls+=1
             tokens=kw['token_ids'];ptr=kw['token_indptr'];kvptr=kw['all_kv_indptr'];pages=kw['kv_indices'];lens=kw['all_kv_len_arr']
-            out=torch.empty((len(tokens),32),dtype=torch.bfloat16)
+            out=torch.empty((len(tokens),32),dtype=torch.bfloat16,device='cpu')
             for i in range(len(lens)):
                 start,end=int(ptr[i]),int(ptr[i+1]);pp=pages[int(kvptr[i]):int(kvptr[i+1])]
                 for j,row in enumerate(range(start,end)):
                     pos=int(lens[i])-(end-start)+j;pool._physical_mem_gpu[:,int(pp[pos])]=float(tokens[row])
                     total=pool._physical_mem_gpu[0,pp[:pos+1],0,0,0,0].float().sum()
-                    out[row]=-(torch.arange(32).float()-(total%32))**2/20
+                    out[row]=-(torch.arange(32,device='cpu').float()-(total%32))**2/20
             return out
     packages={n:types.ModuleType(n) for n in ('serve','serve.request','serve.request.kv_cache_ptr','serve.scheduler')}
     for p in packages.values():p.__path__=[]
@@ -168,7 +179,8 @@ def native_harness(monkeypatch):
     return Model(),pool
 
 
-def test_actual_native_prepare_update_and_pillar_metadata_all_controls(tmp_path,monkeypatch):
+@pytest.mark.parametrize('default_device',['cpu','meta'])
+def test_actual_native_prepare_update_and_pillar_metadata_all_controls(tmp_path,monkeypatch,default_device):
     records,scenes=fixture_inputs(tmp_path);model,pool=native_harness(monkeypatch)
     s=importlib.util.spec_from_file_location('pillar_worker_test',ROOT/'scripts/pillar_verify_worker.py');worker=importlib.util.module_from_spec(s);s.loader.exec_module(worker)
     baselines={}
@@ -176,7 +188,7 @@ def test_actual_native_prepare_update_and_pillar_metadata_all_controls(tmp_path,
         path=tmp_path/(probe+'_teacher.npz');np.savez(path,probability=np.full(32,1/32,np.float32));baselines[probe]=str(path)
     plan=dict(fingerprint='test',controls=groups(records,scenes,32),source_records=records,teacher_baselines=baselines,
         native_plan=dict(config=dict(sampling={'temperature':.6,'top_k':20,'top_p':.95},shape={'num_attention_heads':4,'num_key_value_heads':2})))
-    reports=worker.execute_groups(plan,tmp_path,model,pool,{})
+    with torch.device(default_device):reports=worker.execute_groups(plan,tmp_path,model,pool,{})
     assert len(reports)==4 and pool.num_free_pages==pool.capacity
     for r in reports:
         assert [v['variant'] for v in r['variants']]==list(VARIANTS)
