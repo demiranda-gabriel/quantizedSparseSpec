@@ -33,7 +33,7 @@ class NativeRealSampler:
             drawn=sample_uniform(probs[rowids],u)
             ids[rowids]=drawn
         if role=='DRAFT':
-            if self.engine.arm=='w4_sparse' and self.last_role is not self.engine.model.draft:raise RuntimeError('W4 proposals used a target wrapper')
+            if self.engine.arm in ('w4_sparse','w4_full') and self.last_role is not self.engine.model.draft:raise RuntimeError('W4 proposals used a target wrapper')
             for i,r in enumerate(active):
                 r.real_q.append(probs[i].detach().clone());r.real_proposals.append(ids[i].detach().clone())
                 r.real_q_roles.append(self.last_role is self.engine.model.draft)
@@ -60,7 +60,7 @@ class NativeRealSampler:
         # This compares independent pre-scatter snapshots to the actual gathered rejection inputs.
         _require((q==expected_q).all(),'Actual rejection q differs from generated warped draft q')
         _require((proposals==expected_ids).all(),'Actual rejection proposals differ from sampled draft tokens')
-        if self.engine.arm=='w4_sparse' and not all(all(r.real_q_roles) for r in requests):raise RuntimeError('Missing W4 role sentinel')
+        if self.engine.arm in ('w4_sparse','w4_full') and not all(all(r.real_q_roles) for r in requests):raise RuntimeError('Missing W4 role sentinel')
         accept=torch.stack([r.real_rng.draw('accept',k) for r in requests]).to(q.device,non_blocking=True)
         correction=torch.cat([r.real_rng.draw('correction',1) for r in requests]).to(q.device,non_blocking=True)
         result=verify_batched(proposals,q,p,accept,correction,bonus_tokens=bonus_token_ids)

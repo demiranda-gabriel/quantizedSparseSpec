@@ -43,6 +43,7 @@ def launch():
     from benchmark_real_8b import make_plan
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source-plan', required=True, type=Path)
+    parser.add_argument('--arm', choices=('w4_sparse','w4_full'), default='w4_sparse')
     parser.add_argument('--out', required=True, type=Path)
     args = parser.parse_args()
     assert_compute_node()
@@ -52,7 +53,8 @@ def launch():
         raise ValueError('Corrupt source plan')
     out = args.out.resolve()
     settings = SimpleNamespace(workload=Path(config['workload_path']), manifest=Path(config['draft_manifest']),
-        native_gate=Path(config['native_gate']['path']), batches='8,16', arms=['w4_sparse'], k=4,
+        native_gate=Path(config['native_gate']['path']), batches='8,16', arms=args.arm, k=4,
+        budget_ratio=config['budget'], min_budget=config['min_budget'],
         mem_fraction=config['mem_fraction'], reserve_gib=5., arm_seconds=500, diagnostic_cap=64,
         timing_only=True, profile_components=True, launch_blocking=False, stage_rows=True, parallel_cdf=True,
         fold_stall=True)

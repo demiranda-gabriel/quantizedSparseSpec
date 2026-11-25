@@ -8,6 +8,9 @@ from .spec import warp_probs
 from .overhead_rows import layout, sampling_index
 from .overhead_cdf import warped_sample_uniform
 
+# Arms whose DRAFT proposals must come from the packed W4 draft wrapper.
+W4_DRAFT_ARMS=('w4_sparse','w4_full')
+
 
 class OmittedSnapshot:
     """Keep row geometry/bookkeeping without cloning, topk or D2H supports."""
@@ -83,7 +86,7 @@ class ModeSampler:
             else:drawn=self._sample(selected,u)
             ids[rowids]=drawn
         if role=='DRAFT':
-            if self.engine.arm=='w4_sparse' and self.last_role is not self.engine.model.draft:raise RuntimeError('W4 proposals used a target wrapper')
+            if self.engine.arm in W4_DRAFT_ARMS and self.last_role is not self.engine.model.draft:raise RuntimeError('W4 proposals used a target wrapper')
             if not self.timing_only:
                 with self.prof.scope('q_sentinel_snapshot',gpu=True):
                     for i,r in enumerate(active):
@@ -114,7 +117,7 @@ class ModeSampler:
                 # This compares independent pre-scatter snapshots to the actual gathered rejection inputs.
                 _require((q==expected_q).all(),'Actual rejection q differs from generated warped draft q')
                 _require((proposals==expected_ids).all(),'Actual rejection proposals differ from sampled draft tokens')
-                if self.engine.arm=='w4_sparse' and not all(all(r.real_q_roles) for r in requests):raise RuntimeError('Missing W4 role sentinel')
+                if self.engine.arm in W4_DRAFT_ARMS and not all(all(r.real_q_roles) for r in requests):raise RuntimeError('Missing W4 role sentinel')
         accept=self._uniform_transfer([self._draw(r,'accept',k) for r in requests],q.device,stack=True)
         correction=self._uniform_transfer([self._draw(r,'correction',1) for r in requests],q.device)
         result=self.prof.call('rejection_math',self.verify,proposals,q,p,accept,correction,bonus_tokens=bonus_token_ids,validate=not self.timing_only,gpu=True)

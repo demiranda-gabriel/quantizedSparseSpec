@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+import math
 import os
 import signal
 import subprocess
@@ -21,8 +22,27 @@ from qspec.real_overlay import materialize_real_overlay
 from qspec.w4_runplan import budget_for,native_gate
 from qspec.w4_manifest_versions import install_versioned_loader
 from qspec import w4_draft
+from qspec.full_draft_cache import DRAFT_ATTENTION,POLICY as FULL_DRAFT_POLICY
 install_versioned_loader(w4_draft)
+# Executing checkout; equals PROJECT/'code' on master, a sibling git worktree otherwise.
 SOURCE = Path(__file__).resolve().parents[1]
+
+ARMS=('bf16_full','bf16_sparse','w4_sparse','w4_full')
+DEFAULT_ARMS=('bf16_full','bf16_sparse','w4_sparse')
+SPARSE_ARMS=('bf16_sparse','w4_sparse')
+NATIVE_MAX_SELECTED=6*1024  # unchanged native PillarCachePtr.MAX_LEN_SELECTED_KV_CACHE; token_budget must stay below it
+
+
+def parse_arms(text):
+    arms=[x.strip() for x in text.split(',') if x.strip()]
+    if not arms or len(set(arms))!=len(arms) or not set(arms)<=set(ARMS):raise ValueError(f'--arms must be distinct names from {ARMS}')
+    return tuple(a for a in ARMS if a in arms)
+
+
+def check_budget(ratio,minimum,arms,max_context):
+    if not (0<ratio<=1) or type(minimum) is not int or not 1<=minimum<NATIVE_MAX_SELECTED:raise ValueError('Sparse budget ratio (0,1] and min budget 1..6143 required')
+    if set(arms)&set(SPARSE_ARMS) and max(minimum,math.ceil(max_context*ratio))>=NATIVE_MAX_SELECTED:
+        raise ValueError('Sparse token budget would reach native selected-buffer capacity at the longest context')
 
 
 def make_plan(a,out):
@@ -35,29 +55,36 @@ def make_plan(a,out):
     config=json.loads((cache/'snapshots'/revision/'config.json').read_text())
     shape={key:config[key] for key in ('num_hidden_layers','num_key_value_heads','num_attention_heads','head_dim','vocab_size','hidden_size','intermediate_size','max_position_embeddings')}
     score_tile_guard(shape,[a.k]);gate=native_gate(a.native_gate,shape,a.k,PROJECT)
+    arms=parse_arms(a.arms)
     batches=sorted(set(map(int,a.batches.split(','))))
     if not batches or any(b not in (8,16,32) or b>len(workload['entries']) for b in batches):raise ValueError('Real batches8/16/32 require enough scored observations')
     if not 0<a.mem_fraction<1 or not 300<=a.arm_seconds<=2300:raise ValueError('Invalid memory fraction or arm budget')
     if a.diagnostic_cap is not None and not 16<=a.diagnostic_cap<16384:raise ValueError('Diagnostic cap16..16383')
     if max(len(e['prompt_token_ids']) for e in workload['entries'])+16384+a.k+2>shape['max_position_embeddings']:raise ValueError('Real context exceeds model limit')
+    cap=a.diagnostic_cap if a.diagnostic_cap is not None else workload['sampling']['max_new_tokens']
+    check_budget(a.budget_ratio,a.min_budget,arms,max(len(e['prompt_token_ids']) for e in workload['entries'])+cap+a.k+2)
     overlay,info=materialize_real_overlay(PROJECT,out);units=[];proof_paths=set()
     for b in batches:
         reserve=a.reserve_gib if a.reserve_gib is not None else {8:4.,16:5.,32:6.}[b]
         budget=budget_for(a.manifest.resolve(),shape,b,a.k,int(reserve*1024**3))
         proof_paths.update([a.manifest.resolve(),a.manifest.resolve().parent/'plan.json',a.manifest.resolve().parent/'summary.json',
                             *[p.parent/'result.json' for p in budget.manifest.layer_paths]])
-        for arm in getattr(a,'arms',('bf16_full','bf16_sparse','w4_sparse')):
+        for arm in arms:
             units.append(dict(name=f'b{b}_{arm}',batch=b,k=a.k,arm=arm,mode='full' if arm=='bf16_full' else 'pillar',
                 nominal_model_bytes=budget.reserved_model_bytes,reserve_bytes=budget.reserve_bytes))
+            if arm=='w4_full':units[-1]['draft_attention']=DRAFT_ATTENTION
     cfg=dict(manifest_loader='strict_legacy_or_v4_v1',timing_only=a.timing_only,profile_components=a.profile_components,model=model,model_revision=revision,shape=shape,k=a.k,mem_fraction=a.mem_fraction,
         workload_path=str(a.workload.resolve()),workload_sha256=digest(a.workload),workload_fingerprint=workload['fingerprint'],
         sampling=SAMPLING,diagnostic_cap=a.diagnostic_cap,arm_seconds=a.arm_seconds,cuda_launch_blocking=a.launch_blocking,
         source_revisions=source_revisions(PROJECT/'code/third_party'),native_gate=gate,draft_manifest=str(a.manifest.resolve()),
         marlin_plan_fingerprint=budget.manifest.plan_fingerprint,marlin_proof_files={str(p):digest(p) for p in sorted(proof_paths)},
         overlay_path=str(overlay),overlay_files=info['overlay_files'],overlay_identity=info['identity'],
-        prefill_query_cap=256,draft_capacity=512*1024,verify_capacity=512*1024,budget=.05,min_budget=128,
+        prefill_query_cap=256,draft_capacity=512*1024,verify_capacity=512*1024,budget=a.budget_ratio,min_budget=a.min_budget,
         correctness='Actual-q sentinel and per-emitted-token target support recorded; independent dense teacher-forced gate required before target-law claim')
-    names=['scripts/benchmark_real_8b.py','scripts/real_8b_worker.py','qspec/real_workload_8b.py','qspec/w4_manifest_versions.py','qspec/marlin_reference_v4.py','scripts/benchmark_aligned_real_modes.py','scripts/aligned_real_modes_worker.py','qspec/real_modes.py',
+    # Default arms keep the original config keys; additions are recorded only when used.
+    if arms!=DEFAULT_ARMS:cfg['arms']=list(arms)
+    if 'w4_full' in arms:cfg['w4_full_draft']=FULL_DRAFT_POLICY
+    names=['scripts/benchmark_real_8b.py','qspec/full_draft_cache.py','scripts/real_8b_worker.py','qspec/real_workload_8b.py','qspec/w4_manifest_versions.py','qspec/marlin_reference_v4.py','scripts/benchmark_aligned_real_modes.py','scripts/aligned_real_modes_worker.py','qspec/real_modes.py',
         'qspec/real_modes_sampling.py','qspec/real_modes_selection.py','qspec/real_profile.py','scripts/benchmark_aligned_real.py','scripts/aligned_real_worker.py','qspec/real_native.py','qspec/real_native_sampling.py',
         'qspec/real_trace.py','qspec/real_sampling.py','qspec/real_workload.py','qspec/real_overlay.py','qspec/real_selection.py','qspec/spec.py','qspec/grade.py',
         'qspec/w4_draft.py','qspec/w4_overlay.py','qspec/w4_preflight.py','qspec/w4_runplan.py','qspec/native_models.py',
@@ -124,10 +151,12 @@ def main():
     p.add_argument('--manifest',type=Path,default=PROJECT/'results/P2/marlin_gate_8b_fp32_v4/marlin_manifest.json')
     p.add_argument('--native-gate',type=Path,default=PROJECT/'results/P2/native_scaling_small_8b_m70_p28/capacity_kernel_gate/result.json')
     p.add_argument('--batches',default='8,16');p.add_argument('--k',type=int,default=4)
+    p.add_argument('--arms',default=','.join(DEFAULT_ARMS),help='Comma list from '+','.join(ARMS)+'; w4_full = W4 draft weights with full-context draft attention')
+    p.add_argument('--budget-ratio',type=float,default=.05,help='Sparse-arm attention budget fraction (native budget_ratio); recorded as config.budget')
+    p.add_argument('--min-budget',type=int,default=128,help='Sparse-arm minimum token budget (native num_min_budget); recorded as config.min_budget')
     p.add_argument('--mem-fraction',type=float,default=.85);p.add_argument('--reserve-gib',type=float,default=5.)
     p.add_argument('--arm-seconds',type=int,default=1800);p.add_argument('--max-seconds',type=int,default=2700)
     p.add_argument('--diagnostic-cap',type=int);p.add_argument('--unit');p.add_argument('--dry-run',action='store_true')
-    p.add_argument('--arms',nargs='+',choices=('bf16_full','bf16_sparse','w4_sparse'),default=('bf16_full','bf16_sparse','w4_sparse'))
     p.add_argument('--stage-rows',action='store_true')
     p.add_argument('--parallel-cdf',action='store_true')
     p.add_argument('--fold-stall',action='store_true')

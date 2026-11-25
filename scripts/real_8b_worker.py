@@ -47,6 +47,15 @@ def main():
     from qspec.real_workload import grade_completion
     from qspec.w4_preflight import integration_preflight
     from qspec.real_workload_8b import capacity_requirement
+    from qspec.real_modes_sampling import W4_DRAFT_ARMS
+    full_draft=unit['arm']=='w4_full'
+    if full_draft!=(unit.get('draft_attention')=='full_kv_indices') or (full_draft and unit['mode']!='pillar'):raise ValueError('w4_full unit/draft-attention identity differs')
+    draft_attention=None
+    if full_draft:
+        # Process-local: this worker runs only this arm; installed before any cache/graph exists.
+        from serve.request.request import Request
+        from qspec.full_draft_cache import install_full_draft_attention
+        draft_attention,_=install_full_draft_attention(PillarCachePtr,Request)
     if Path(native.__file__).resolve()!=Path(cfg['overlay_path'])/'serve/run.py':raise RuntimeError('Wrong native overlay')
     manifest=load_manifest(cfg['draft_manifest'],cfg['shape'],(unit['batch'],))
     if manifest.plan_fingerprint!=cfg['marlin_plan_fingerprint']:raise ValueError('Changed Marlin manifest')
@@ -63,9 +72,11 @@ def main():
         if not capacity['sufficient']:raise MemoryError('8B full cohort cap cannot fit matched physical KV pool:'+str(capacity))
         target_count=sum(isinstance(m,PackedDraftLinear) for m in model.target.model.modules())
         draft_count=sum(isinstance(m,PackedDraftLinear) for m in model.draft.model.modules())
-        if target_count or draft_count!=(4*cfg['shape']['num_hidden_layers'] if unit['arm']=='w4_sparse' else 0):raise RuntimeError('Actual packed module role count failed')
+        if target_count or draft_count!=(4*cfg['shape']['num_hidden_layers'] if unit['arm'] in W4_DRAFT_ARMS else 0):raise RuntimeError('Actual packed module role count failed')
+        if unit['mode']=='pillar' and kv_pool.kv_cache_class is not PillarCachePtr:raise RuntimeError('Unexpected native cache class')
+        if (getattr(kv_pool.kv_cache_class,'FULL_DRAFT_ATTENTION',None) is not None)!=full_draft:raise RuntimeError('Draft attention installation differs from arm')
         state['packed_module_counts']=dict(target=target_count,draft=draft_count)
-        state['gate']=integration_preflight(model,kv_pool,batch=unit['batch'],k=unit['k'],vocab=cfg['shape']['vocab_size'],seed=20261124,cache_mode=unit['mode'])
+        state['gate']=integration_preflight(model,kv_pool,batch=unit['batch'],k=unit['k'],vocab=cfg['shape']['vocab_size'],seed=20261124,cache_mode='pillar_full_draft' if full_draft else unit['mode'])
         engine=ModeEngine(model,kv_pool,workload,unit['arm'],unit['batch'],unit['k'],kwargs,cfg['arm_seconds'],
             selection_sink=None if cfg['timing_only'] else lambda event:atomic_json(a.out/'selection_progress.json',event),
             timing_only=cfg['timing_only'],profile_components=cfg['profile_components'],**plan['overhead']);state['engine']=engine
@@ -76,7 +87,7 @@ def main():
     a.out.mkdir(parents=True,exist_ok=True)
     primary_error=None
     try:
-        mode=dict(bf16_full='bf16_full',bf16_sparse='bf16_control',w4_sparse='w4')[unit['arm']]
+        mode=dict(bf16_full='bf16_full',bf16_sparse='bf16_control',w4_sparse='w4',w4_full='w4')[unit['arm']]
         native.run_inference([],model_name=cfg['model'],max_batch_size=unit['batch'],tp_ranks=1,mem_fraction=cfg['mem_fraction'],
             cuda_graph=True,async_cpu=True,kv_cache=unit['mode'],admit_policy='oracle',batch_policy='naive',
             chunk_size=cfg['prefill_query_cap']//unit['batch'],clip_length=max(len(e['prompt_token_ids']) for e in workload['entries'])+16384+2*(unit['k']+1),
@@ -151,6 +162,8 @@ def main():
     result['timing_policy']=('Model setup/preflight excluded; same prefill/refill, sampler/RNG, rejection, EOS/cap and output bookkeeping included. '
         +('Expensive validation/support collection disabled; strict instrumented replay parity required.' if cfg['timing_only'] else 'Original instrumentation included.'))
     result['measurement_mode']=cfg['measurement_mode'];result['profile_components']=cfg['profile_components']
+    result['draft_attention']=(None if unit['arm']=='bf16_full' else draft_attention if full_draft else
+        dict(draft_attention='sparse_pillar_selection',budget_ratio=cfg['budget'],min_budget=cfg['min_budget']))
     result['capacity_check']=state['capacity'];result['cap_label']='cap '+str(workload['sampling']['max_new_tokens'])
     result['throughput_evidence']='diagnostic_profile_only' if cfg['profile_components'] else ('candidate_pending_seeded_parity' if cfg['timing_only'] else 'instrumented')
     result['q_sentinel']['policy']='DISABLED in timing-only mode' if cfg['timing_only'] else result['q_sentinel']['policy']
