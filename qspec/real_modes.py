@@ -42,7 +42,8 @@ def terminal_normal(request,eos_ids,cap):
 
 
 class ModeEngine:
-    def __init__(self,model,kv_pool,workload,arm,batch,k,args,max_seconds,selection_sink=None,*,timing_only=False,profile_components=False):
+    def __init__(self,model,kv_pool,workload,arm,batch,k,args,max_seconds,selection_sink=None,*,timing_only=False,profile_components=False,stage_rows=False,parallel_cdf=False,fold_stall=False):
+        self.stage_rows=stage_rows;self.parallel_cdf=parallel_cdf;self.fold_stall=fold_stall
         self.timing_only=timing_only;self.prof=ComponentProfile(profile_components)
         from serve.request.request import Request
         from serve.scheduler.scheduler import BaseScheduler,stream_forward
@@ -193,6 +194,9 @@ class ModeEngine:
                     # a single current-stream event pair would mismeasure it.
                     self.prof.call('metadata_device_multistream_enqueue',scheduler.update_metadata_device,metadata,tensors,self.last_ids,execute_stream=self.stream,control_stream=torch.cuda.current_stream())
                 self.prof.call('forward_stream_wait',self.stream.synchronize);self.stream.wait_stream(torch.cuda.current_stream())
+                if getattr(self,'stage_rows',False):
+                    for tensor in tensors.values():
+                        if isinstance(tensor,torch.Tensor) and tensor.is_cuda:tensor.record_stream(self.stream)
             with torch.cuda.stream(self.stream if scheduler.async_on else torch.cuda.current_stream()):
                 logits=self.prof.call('model_forward',self.model,gpu=True,**tensors)
                 ids,probs=self.sampler(logits=logits,sampling_metadata=scheduler.sampling_metadata,clip_length=tensors['token_ids'].shape[0])
@@ -201,6 +205,20 @@ class ModeEngine:
                 metadata.update(self.prof.call('intrinsic_score_snapshot',self.kv_pool.output_snapshot,metadata,gpu=True))
             if scheduler.async_on and self.last_ids is not None:self.prof.call('metadata_host',scheduler.update_metadata_host,metadata,tensors,self.last_ids)
         else:self.prof.call('forward_stream_wait',self.stream.synchronize)
+        newly=self.finish_iteration(scheduler,active,row,entered,metadata,ids,probs)
+        if phase=='VERIFY' and scheduler.async_on and getattr(self,'fold_stall',False):
+            if newly or not all(r.status.name=='STALL' for r in active):raise RuntimeError('Expected aligned VERIFY to STALL transition')
+            self.prof.begin();self.deadline();self.prof.call('cheap_capacity_guards',self.guard,scheduler)
+            entered=time.perf_counter()
+            row=dict(phase='stall',batch=len(active),contexts=[r.len_kv_cache for r in active])
+            self.prof.call('forward_stream_wait',self.stream.synchronize)
+            newly=self.finish_iteration(scheduler,active,row,entered,None,None,None)
+        return newly
+
+    def finish_iteration(self,scheduler,active,row,entered,metadata,ids,probs):
+        if scheduler.async_on and getattr(self,'stage_rows',False):
+            for tensor in (self.last_ids,self.last_probs):
+                if tensor is not None and tensor.is_cuda:tensor.record_stream(torch.cuda.current_stream())
         newly=self.prof.call('update_requests',scheduler.update_requests,metadata['token_indptr'] if metadata is not None else None,
             self.last_ids if scheduler.async_on else ids,self.last_probs if scheduler.async_on else probs,
             self.last_metadata if scheduler.async_on else metadata)

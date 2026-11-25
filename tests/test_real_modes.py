@@ -21,6 +21,7 @@ from test_real_selection import fixture
 def round_replay(kind):
     engine=NS(batch=8,k=2,arm='w4_sparse',warp=dict(temperature=.6,top_k=20,top_p=.95),
         model=NS(target=object(),draft=object()),prof=ComponentProfile(False),timing_only=kind=='timing')
+    engine.stage_rows=kind=='staged';engine.parallel_cdf=kind=='staged';engine.model.device='cpu'
     sampler=NativeRealSampler(engine) if kind=='original' else ModeSampler(engine)
     requests=[NS(status=Role.DRAFT,real_rng=RequestRNG(i),real_q=[],real_proposals=[],real_q_roles=[]) for i in range(8)]
     scheduler=NS(active_requests=requests,async_on=True);gen=torch.Generator().manual_seed(812)
@@ -43,7 +44,7 @@ def round_replay(kind):
 def test_actual_q_math_tokens_and_rng_states_equal_both_modes():
     original=round_replay('original')
     assert any(r.real_first_reject<2 for r in original[1])
-    for mode in ('instrumented','timing'):
+    for mode in ('instrumented','timing','staged'):
         actual=round_replay(mode)
         assert all(torch.equal(x,y) for x,y in zip(actual[2],original[2]))
         assert actual[3]==original[3]

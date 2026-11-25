@@ -68,7 +68,7 @@ def main():
         state['gate']=integration_preflight(model,kv_pool,batch=unit['batch'],k=unit['k'],vocab=cfg['shape']['vocab_size'],seed=20261124,cache_mode=unit['mode'])
         engine=ModeEngine(model,kv_pool,workload,unit['arm'],unit['batch'],unit['k'],kwargs,cfg['arm_seconds'],
             selection_sink=None if cfg['timing_only'] else lambda event:atomic_json(a.out/'selection_progress.json',event),
-            timing_only=cfg['timing_only'],profile_components=cfg['profile_components']);state['engine']=engine
+            timing_only=cfg['timing_only'],profile_components=cfg['profile_components'],**plan['overhead']);state['engine']=engine
         engine.run();return engine.completed
     native.run_base_scheduler=run;native.run_spec_scheduler=run
     def timeout(*ignored):raise TimeoutError('Allocation interruption; partial arm cannot publish primary metrics')

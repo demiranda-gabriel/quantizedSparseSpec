@@ -5,6 +5,8 @@ from .real_sampling import sample_uniform,verify_batched,_require,_probabilities
 from types import FunctionType
 from .real_trace import ProbabilitySnapshot
 from .spec import warp_probs
+from .overhead_rows import layout, sampling_index
+from .overhead_cdf import warped_sample_uniform
 
 
 class OmittedSnapshot:
@@ -49,26 +51,36 @@ class ModeSampler:
 
     def prepare(self,scheduler,metadata,selected):
         self.scheduler=scheduler;self.metadata=metadata;self.last_role=selected
+        self.staged=None
+        if getattr(self.engine,'stage_rows',False):
+            extent=metadata['token_indptr'][-1]
+            role,rows,requests,uniforms=layout(self,extent)
+            device=self.engine.model.device
+            index=sampling_index(rows,extent,device) if rows else None
+            draws=self._uniform_transfer(uniforms,device) if rows else None
+            if scheduler.async_on:
+                for tensor in (index,draws):
+                    if isinstance(tensor,torch.Tensor) and tensor.is_cuda:tensor.record_stream(self.engine.stream)
+            self.staged=(role,rows,requests,index,draws,extent)
 
     def __call__(self,logits,sampling_metadata,clip_length):
         scheduler=self.scheduler;active=scheduler.active_requests
-        roles={r.status.name for r in active}
-        if len(roles)!=1 or roles=={'STALL'}:raise RuntimeError('Real sampler requires one live role')
-        role=next(iter(roles));probs=self.prof.call('sampling_warp',warp_probs,logits[:clip_length],gpu=True,**self.engine.warp)
+        probs=self.prof.call('sampling_warp',warp_probs,logits[:clip_length],gpu=True,**self.engine.warp)
         ids=torch.zeros((clip_length,),device=probs.device,dtype=torch.int64)
-        ptr=self.metadata['token_indptr'];rows=[];requests=[];uniforms=[]
-        if role=='DRAFT':
-            if len(active)!=self.engine.batch or clip_length!=len(active):raise RuntimeError('Draft GEMM bank requires a full batch')
-            for i,r in enumerate(active):
-                rows.append(i);requests.append(r);uniforms.append(self._draw(r,'proposal',1))
+        ptr=self.metadata['token_indptr']
+        if self.staged is None:
+            role,rows,requests,uniforms=layout(self,clip_length)
+            if rows:
+                rowids=self.prof.call('row_index_host_transfer',torch.tensor,rows,device=probs.device,dtype=torch.long)
+                u=self._uniform_transfer(uniforms,probs.device)
         else:
-            for i,r in enumerate(active):
-                if role=='VERIFY' or r.len_kv_cache==r.len_token_ids:
-                    rows.append(ptr[i+1]-1);requests.append(r);uniforms.append(self._draw(r,'target',1))
+            role,rows,requests,rowids,u,extent=self.staged;self.staged=None
+            if extent!=clip_length:raise RuntimeError('Staged sample layout differs from model output')
         if rows:
-            rowids=self.prof.call('row_index_host_transfer',torch.tensor,rows,device=probs.device,dtype=torch.long)
-            u=self._uniform_transfer(uniforms,probs.device)
-            drawn=self._sample(probs[rowids],u)
+            selected=probs[rowids]
+            if getattr(self.engine,'parallel_cdf',False) and self.engine.warp['top_p']==.95:
+                drawn=self.prof.call('categorical_cdf',warped_sample_uniform,selected,u,validate=not self.timing_only,gpu=True)
+            else:drawn=self._sample(selected,u)
             ids[rowids]=drawn
         if role=='DRAFT':
             if self.engine.arm=='w4_sparse' and self.last_role is not self.engine.model.draft:raise RuntimeError('W4 proposals used a target wrapper')

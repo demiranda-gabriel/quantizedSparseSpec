@@ -63,7 +63,9 @@ def make_plan(a,out):
         'qspec/w4_draft.py','qspec/w4_overlay.py','qspec/w4_preflight.py','qspec/w4_runplan.py','qspec/native_models.py',
         'qspec/sparsespec_build.py','qspec/sparsespec_check.py','qspec/generation.py','qspec/runio.py',
         'third_party_patches/sparsespec_aligned_w4_impl.patch']
-    plan=dict(config=cfg,units=units,source_hashes={n:fingerprint((SOURCE/n).read_text()) for n in names},
+    names.extend(['qspec/overhead_rows.py','qspec/overhead_cdf.py'])
+    overhead={key:getattr(a,key,False) for key in ('stage_rows','parallel_cdf','fold_stall')}
+    plan=dict(config=cfg,units=units,overhead=overhead,source_hashes={n:fingerprint((SOURCE/n).read_text()) for n in names},
         scope='Real-prompt end-to-end inference including all prefill/refill/sampling/support tracing; fixed scored cohort; EOS/cap inclusive; correctness pending independent target-law audit')
     cfg['measurement_mode']='timing_only' if a.timing_only else 'instrumented'
     cfg['correctness']=('Seeded replay parity required against instrumented engine before timing use; tracing and q sentinel DISABLED. '
@@ -126,6 +128,9 @@ def main():
     p.add_argument('--arm-seconds',type=int,default=1800);p.add_argument('--max-seconds',type=int,default=2700)
     p.add_argument('--diagnostic-cap',type=int);p.add_argument('--unit');p.add_argument('--dry-run',action='store_true')
     p.add_argument('--arms',nargs='+',choices=('bf16_full','bf16_sparse','w4_sparse'),default=('bf16_full','bf16_sparse','w4_sparse'))
+    p.add_argument('--stage-rows',action='store_true')
+    p.add_argument('--parallel-cdf',action='store_true')
+    p.add_argument('--fold-stall',action='store_true')
     p.add_argument('--launch-blocking',action='store_true',help='Diagnostic CUDA_LAUNCH_BLOCKING=1; saved in plan, unsuitable for throughput claims')
     p.add_argument('--timing-only',action='store_true',help='Disable expensive validation only; require seeded instrumented replay parity before timing use')
     p.add_argument('--profile-components',action='store_true',help='Diagnostic inclusive CPU/CUDA spans; unsuitable for poster throughput')
