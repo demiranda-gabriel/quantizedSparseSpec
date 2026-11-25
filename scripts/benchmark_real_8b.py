@@ -22,6 +22,7 @@ from qspec.w4_runplan import budget_for,native_gate
 from qspec.w4_manifest_versions import install_versioned_loader
 from qspec import w4_draft
 install_versioned_loader(w4_draft)
+SOURCE = Path(__file__).resolve().parents[1]
 
 
 def make_plan(a,out):
@@ -45,7 +46,7 @@ def make_plan(a,out):
         budget=budget_for(a.manifest.resolve(),shape,b,a.k,int(reserve*1024**3))
         proof_paths.update([a.manifest.resolve(),a.manifest.resolve().parent/'plan.json',a.manifest.resolve().parent/'summary.json',
                             *[p.parent/'result.json' for p in budget.manifest.layer_paths]])
-        for arm in ('bf16_full','bf16_sparse','w4_sparse'):
+        for arm in getattr(a,'arms',('bf16_full','bf16_sparse','w4_sparse')):
             units.append(dict(name=f'b{b}_{arm}',batch=b,k=a.k,arm=arm,mode='full' if arm=='bf16_full' else 'pillar',
                 nominal_model_bytes=budget.reserved_model_bytes,reserve_bytes=budget.reserve_bytes))
     cfg=dict(manifest_loader='strict_legacy_or_v4_v1',timing_only=a.timing_only,profile_components=a.profile_components,model=model,model_revision=revision,shape=shape,k=a.k,mem_fraction=a.mem_fraction,
@@ -62,7 +63,7 @@ def make_plan(a,out):
         'qspec/w4_draft.py','qspec/w4_overlay.py','qspec/w4_preflight.py','qspec/w4_runplan.py','qspec/native_models.py',
         'qspec/sparsespec_build.py','qspec/sparsespec_check.py','qspec/generation.py','qspec/runio.py',
         'third_party_patches/sparsespec_aligned_w4_impl.patch']
-    plan=dict(config=cfg,units=units,source_hashes={n:fingerprint((PROJECT/'code'/n).read_text()) for n in names},
+    plan=dict(config=cfg,units=units,source_hashes={n:fingerprint((SOURCE/n).read_text()) for n in names},
         scope='Real-prompt end-to-end inference including all prefill/refill/sampling/support tracing; fixed scored cohort; EOS/cap inclusive; correctness pending independent target-law audit')
     cfg['measurement_mode']='timing_only' if a.timing_only else 'instrumented'
     cfg['correctness']=('Seeded replay parity required against instrumented engine before timing use; tracing and q sentinel DISABLED. '
@@ -124,6 +125,7 @@ def main():
     p.add_argument('--mem-fraction',type=float,default=.85);p.add_argument('--reserve-gib',type=float,default=5.)
     p.add_argument('--arm-seconds',type=int,default=1800);p.add_argument('--max-seconds',type=int,default=2700)
     p.add_argument('--diagnostic-cap',type=int);p.add_argument('--unit');p.add_argument('--dry-run',action='store_true')
+    p.add_argument('--arms',nargs='+',choices=('bf16_full','bf16_sparse','w4_sparse'),default=('bf16_full','bf16_sparse','w4_sparse'))
     p.add_argument('--launch-blocking',action='store_true',help='Diagnostic CUDA_LAUNCH_BLOCKING=1; saved in plan, unsuitable for throughput claims')
     p.add_argument('--timing-only',action='store_true',help='Disable expensive validation only; require seeded instrumented replay parity before timing use')
     p.add_argument('--profile-components',action='store_true',help='Diagnostic inclusive CPU/CUDA spans; unsuitable for poster throughput')
@@ -137,7 +139,7 @@ def main():
         atomic_json(path,plan);state=report(out,plan)
         if a.dry_run:print(json.dumps(dict(status='dry_run_gates_valid',fingerprint=plan['fingerprint'],units=len(plan['units']))));return
         assert_compute_node();env=build_environment(PROJECT,PROJECT/'build_cache/sparsespec/native')
-        env.update(PYTHONPATH=os.pathsep.join([plan['config']['overlay_path'],str(PROJECT/'code'),env['PYTHONPATH']]),
+        env.update(PYTHONPATH=os.pathsep.join([plan['config']['overlay_path'],str(SOURCE),env['PYTHONPATH']]),
                    LOCAL_RANK='0',LOCAL_WORLD_SIZE='1',PYTHONOPTIMIZE='0',VLLM_MARLIN_USE_ATOMIC_ADD='0')
         env.pop('VLLM_MARLIN_INPUT_DTYPE',None)
         env['CUDA_LAUNCH_BLOCKING']='1' if a.launch_blocking else '0'
@@ -151,7 +153,7 @@ def main():
             if remaining<a.arm_seconds+300:
                 atomic_json(out/'PAUSED.json',dict(next_unit=unit['name'],reason='Whole-arm setup/run budget does not fit remaining allocation'));break
             with (target/'worker.log').open('a') as log:
-                proc=subprocess.Popen([str(PROJECT/'code/envs/sparsespec/.venv/bin/python'),str(PROJECT/'code/scripts/real_8b_worker.py'),
+                proc=subprocess.Popen([str(PROJECT/'code/envs/sparsespec/.venv/bin/python'),str(SOURCE/'scripts/real_8b_worker.py'),
                     '--plan',str(path),'--unit',unit['name'],'--out',str(target)],env=env,cwd=PROJECT,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
                 try:code=proc.wait(timeout=remaining)
                 except (subprocess.TimeoutExpired,KeyboardInterrupt):stop(proc);atomic_json(out/'PAUSED.json',dict(next_unit=unit['name'],reason='Allocation turnover; restart incomplete arm'));return

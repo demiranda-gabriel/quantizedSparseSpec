@@ -66,7 +66,7 @@ class ModeSampler:
                 if role=='VERIFY' or r.len_kv_cache==r.len_token_ids:
                     rows.append(ptr[i+1]-1);requests.append(r);uniforms.append(self._draw(r,'target',1))
         if rows:
-            rowids=torch.tensor(rows,device=probs.device,dtype=torch.long)
+            rowids=self.prof.call('row_index_host_transfer',torch.tensor,rows,device=probs.device,dtype=torch.long)
             u=self._uniform_transfer(uniforms,probs.device)
             drawn=self._sample(probs[rowids],u)
             ids[rowids]=drawn

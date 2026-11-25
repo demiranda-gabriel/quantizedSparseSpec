@@ -21,7 +21,7 @@ def main():
     plan=json.loads(a.plan.read_text());cfg=plan['config'];unit=next(u for u in plan['units'] if u['name']==a.unit)
     if fingerprint({k:v for k,v in plan.items() if k!='fingerprint'})!=plan['fingerprint']:raise ValueError('Corrupt real-run plan')
     for name,sha in plan['source_hashes'].items():
-        if fingerprint((PROJECT/'code'/name).read_text())!=sha:raise ValueError('Changed real-run source:'+name)
+        if fingerprint((Path(__file__).resolve().parents[1]/name).read_text())!=sha:raise ValueError('Changed real-run source:'+name)
     for name,sha in cfg['overlay_files'].items():
         if digest(Path(cfg['overlay_path'])/name)!=sha:raise ValueError('Changed real source overlay')
     for path,sha in cfg['marlin_proof_files'].items():
