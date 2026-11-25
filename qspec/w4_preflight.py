@@ -36,6 +36,13 @@ def integration_preflight(model,kv_pool,*,batch,k,vocab,seed,cache_mode):
                         verify_kv_indptr=i32([i*sequence if role=='VERIFY' else 0 for i in range(batch)]),
                         flatten_indices=flat,flatten_indices_len=pages if role=='DRAFT' else 0,
                         all_kv_len_arr=i32([sequence]*batch),all_kv_indptr=indptr)
+        elif cache_mode=='pillar_full_draft':
+            # w4_full: every role uses the full-KV kernel tag 0 path; no sparse indices or score dump.
+            if getattr(PillarCachePtr,'FULL_DRAFT_ATTENTION',None) is None:raise RuntimeError('Full-draft attention not installed')
+            args.update(request_type=i32([0]*batch),verify_kv_indptr=i32([0]*batch),
+                        flatten_indices=PillarCachePtr.draft_kv_indices_tensor_buf,flatten_indices_len=0,
+                        all_kv_len_arr=i32([sequence]*batch),all_kv_indptr=indptr)
+        elif cache_mode!='full':raise ValueError('Unknown preflight cache mode')
         old=i32([i*sequence+j for i in range(batch) for j in range(sequence-q)])
         suffix=i32([i*sequence+j for i in range(batch) for j in range(sequence-q,sequence)])
         return args,old,suffix
