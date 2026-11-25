@@ -7,9 +7,10 @@ from qspec.real_sampling import RequestRNG
 from test_real_native import Role
 
 
-def test_live_oracle_counts_and_rejects_a_changed_draw():
+@pytest.mark.parametrize('arm', ['w4_sparse', 'w4_full'])
+def test_live_oracle_counts_and_rejects_a_changed_draw(arm):
     engine = SimpleNamespace(stage_rows=True, parallel_cdf=True, timing_only=True, batch=2, k=1,
-        arm='w4_sparse', prof=ComponentProfile(False), warp=dict(temperature=.6, top_k=20, top_p=.95),
+        arm=arm, prof=ComponentProfile(False), warp=dict(temperature=.6, top_k=20, top_p=.95),
         model=SimpleNamespace(target=object(), draft=object(), device='cpu'))
     requests = [SimpleNamespace(real_entry=dict(seed=index, observation_id=str(index)),
         real_rng=RequestRNG(index), status=Role.DRAFT, len_kv_cache=4, len_token_ids=4, len_input=3)
