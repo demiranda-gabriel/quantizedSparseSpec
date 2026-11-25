@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 
 from compare_overhead_records import compare
@@ -11,28 +12,45 @@ from summarize_astra_trials import RESULTS, phase_ms
 ROOT = RESULTS / 'P3_astra'
 ARMS = ('bf16_full', 'bf16_sparse', 'w4_sparse', 'w4_full')
 SETTINGS = ((4096, 8, 1), (4096, 8, 2), (4096, 16, 1), (4096, 16, 2), (8192, 8, 1))
+RESTART = datetime(2026, 11, 25, 20, 23, tzinfo=timezone.utc).timestamp()
+REMEASURED = {(4096, 8, 2): ARMS[1:], (4096, 16, 2): ARMS[2:], (8192, 8, 1): ('w4_full',)}
 
 
 def read(path):
     return json.loads(path.read_text())
 
 
-def rows_for(cap, batch, repeat):
-    root = ROOT / f'integrated_{cap}_b{batch}_r{repeat}'
+def source_root(cap, batch, repeat, arm):
+    suffix = '_postrestart' if arm in REMEASURED.get((cap, batch, repeat), ()) else ''
+    return ROOT / f'integrated_{cap}_b{batch}_r{repeat}{suffix}'
+
+
+def checked_plan(root, cap, expected_arms, require_complete):
     plan = read(root/'plan.json')
     config = plan['config']
     fingerprint = hashlib.sha256(json.dumps({key: val for key, val in plan.items() if key != 'fingerprint'},
                                              sort_keys=True).encode()).hexdigest()
-    if (not (root/'DONE').is_file() or read(root/'real_summary.json')['status'] != 'complete'
-            or fingerprint != plan['fingerprint'] or tuple(config['arms']) != ARMS
+    if (require_complete and (not (root/'DONE').is_file() or read(root/'real_summary.json')['status'] != 'complete')
+            or fingerprint != plan['fingerprint'] or tuple(config['arms']) != expected_arms
             or not config['timing_only'] or config['profile_components'] or config['cuda_launch_blocking']
             or config['diagnostic_cap'] != cap or config['k'] != 4 or config['budget'] != .05
             or config['min_budget'] != 128 or plan['overhead'] != dict(stage_rows=True, parallel_cdf=True, fold_stall=True)):
         raise ValueError(f'Incomplete or mismatched timing plan: {root}')
+    return plan
+
+
+def rows_for(cap, batch, repeat):
     rates = {}
     reference = None
+    replacements = REMEASURED.get((cap, batch, repeat), ())
     for arm in ARMS:
+        root = source_root(cap, batch, repeat, arm)
+        fresh = arm in replacements
+        plan = checked_plan(root, cap, replacements if fresh else ARMS, fresh or not replacements)
+        config, fingerprint = plan['config'], plan['fingerprint']
         unit = root / f'b{batch}_{arm}'
+        if ((unit/'result.json').stat().st_mtime >= RESTART) != fresh:
+            raise ValueError(f'Unexpected result time relative to HQ restart: {unit}')
         result = read(unit/'result.json')
         identity = [result[key] for key in ('kv_capacity', 'charged_resources', 'gpu_total_bytes',
                                             'target_weight_content_fingerprint')]
@@ -114,8 +132,8 @@ def main():
         '|---:|---|---|---:|---:|'])
     for batch in (8, 16):
         unit = f'b{batch}_w4_full'
-        first = ROOT/f'integrated_4096_b{batch}_r1'/unit
-        second = ROOT/f'integrated_4096_b{batch}_r2'/unit
+        first = source_root(4096, batch, 1, 'w4_full')/unit
+        second = source_root(4096, batch, 2, 'w4_full')/unit
         original = RESULTS/'P3'/f'real_8b_4arm_cap4096_timing_b{batch}_r1'/unit
         pairs = [('integrated run 1', 'integrated run 2', first, second)]
         if (original/'result.json').exists():
@@ -124,6 +142,13 @@ def main():
             replay = compare(source, dest)
             lines.append(f'| {batch} | {reference} | {candidate} | {replay["identical_completions"]} | {replay["identical_round_ledgers"]} |')
     lines.extend(['',
+        '## HQ restart exclusions', '',
+        'The HQ server restarted at 20:23 UTC on November 25. Three original controllers retained their locks while HQ started replacement instances. The following timings use fresh `_postrestart` roots after lock release. Only units already complete before 20:23 were retained from the affected original roots. This also excludes any later arm an orphan controller started.', '',
+        '| Cap | Batch | Repeat | Running at restart | Freshly measured arms used in table |',
+        '|---:|---:|---:|---|---|',
+        '| 4096 | 8 | 2 | bf16_sparse | bf16_sparse, w4_sparse, w4_full |',
+        '| 4096 | 16 | 2 | w4_sparse | w4_sparse, w4_full |',
+        '| 8192 | 8 | 1 | w4_full | w4_full |', '',
         'The runs used merge commit `1565629` on `astra/overhead`. Each `results/P3_astra/integrated_<cap>_b<batch>_r<run>/` directory contains its plan, result, rounds and iteration ledgers. Rebuild with `python3 code_astra/scripts/report_integrated_8b.py` from `final_project`.', '',
         'The comma-list option was `--arms bf16_full,bf16_sparse,w4_sparse,w4_full`. Omitting it selects the original three. Timing runs used `--stage-rows --parallel-cdf --fold-stall --timing-only`, budget fraction 0.05 and minimum 128. Repeat numbers identify separate executions with the same canonical arm order. Each completed arm is a checkpoint. An allocation resume can use a different physical A100.'])
     (ROOT/'integrated_report.md').write_text('\n'.join(lines) + '\n')
