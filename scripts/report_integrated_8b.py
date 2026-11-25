@@ -143,12 +143,12 @@ def main():
             lines.append(f'| {batch} | {reference} | {candidate} | {replay["identical_completions"]} | {replay["identical_round_ledgers"]} |')
     lines.extend(['',
         '## HQ restart exclusions', '',
-        'The HQ server restarted at 20:23 UTC on November 25. Three original controllers retained their locks while HQ started replacement instances. The following timings use fresh `_postrestart` roots after lock release. Only units already complete before 20:23 were retained from the affected original roots. This also excludes any later arm an orphan controller started.', '',
-        '| Cap | Batch | Repeat | Running at restart | Freshly measured arms used in table |',
-        '|---:|---:|---:|---|---|',
-        '| 4096 | 8 | 2 | bf16_sparse | bf16_sparse, w4_sparse, w4_full |',
-        '| 4096 | 16 | 2 | w4_sparse | w4_sparse, w4_full |',
-        '| 8192 | 8 | 1 | w4_full | w4_full |', '',
+        'The HQ server restarted at 20:23 UTC on November 25. Three original controllers retained their locks while HQ started replacement instances. Only units already complete before 20:23 were retained from the original roots. After the orphan locks cleared at 20:37 UTC, six timings were measured in fresh `_postrestart` roots. Their original pre-restart BF16 full measurements supply the matched denominators.', '',
+        '| Cap | Batch | Repeat | Running at restart | Remeasured arms | HQ job |',
+        '|---:|---:|---:|---|---|---:|',
+        '| 4096 | 8 | 2 | bf16_sparse | bf16_sparse, w4_sparse, w4_full | 7708 |',
+        '| 4096 | 16 | 2 | w4_sparse | w4_sparse, w4_full | 7709 |',
+        '| 8192 | 8 | 1 | w4_full | w4_full | 7710 |', '',
         'The runs used merge commit `1565629` on `astra/overhead`. Each `results/P3_astra/integrated_<cap>_b<batch>_r<run>/` directory contains its plan, result, rounds and iteration ledgers. Rebuild with `python3 code_astra/scripts/report_integrated_8b.py` from `final_project`.', '',
         'The comma-list option was `--arms bf16_full,bf16_sparse,w4_sparse,w4_full`. Omitting it selects the original three. Timing runs used `--stage-rows --parallel-cdf --fold-stall --timing-only`, budget fraction 0.05 and minimum 128. Repeat numbers identify separate executions with the same canonical arm order. Each completed arm is a checkpoint. An allocation resume can use a different physical A100.'])
     (ROOT/'integrated_report.md').write_text('\n'.join(lines) + '\n')
