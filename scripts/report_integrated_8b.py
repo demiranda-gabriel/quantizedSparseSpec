@@ -4,6 +4,7 @@ import json
 import math
 from pathlib import Path
 
+from compare_overhead_records import compare
 from summarize_astra_trials import RESULTS, phase_ms
 
 ROOT = RESULTS / 'P3_astra'
@@ -97,7 +98,23 @@ def main():
         lines.append('| ' + ' | '.join(map(str, [batch, *(oracle[key] for key in
             ('logit_rows','accepted_proposals','corrections','bonuses','request_rounds'))])) + ' |')
     lines.extend(['', 'The cap64 oracle compares optimized and original samplers on identical live inputs with independent seeded RNG streams, including the actual gathered q/proposals, corrections and bonuses. Its timing is excluded. This checks incremental sampler parity. The existing independent sparse trajectory and dense-reference gates retain their prior results.', '',
-        'Source: merge commit `1565629` on `astra/overhead`. Inputs: `results/P3_astra/integrated_<cap>_b<batch>_r<run>/`, including plan, result, rounds and iteration ledgers. Rebuild with `python3 code_astra/scripts/report_integrated_8b.py` from `final_project`.'])
+        'At cap 4096 the following independent W4 full-attention comparisons use all scored completion IDs and per-request rejection/rollback ledgers.', '',
+        '| Batch | Reference | Candidate | Identical completions / 60 | Identical round ledgers / 60 |',
+        '|---:|---|---|---:|---:|'])
+    for batch in (8, 16):
+        unit = f'b{batch}_w4_full'
+        first = ROOT/f'integrated_4096_b{batch}_r1'/unit
+        second = ROOT/f'integrated_4096_b{batch}_r2'/unit
+        original = RESULTS/'P3'/f'real_8b_4arm_cap4096_timing_b{batch}_r1'/unit
+        pairs = [('integrated run 1', 'integrated run 2', first, second)]
+        if (original/'result.json').exists():
+            pairs.insert(0, ('unoptimized', 'integrated run 1', original, first))
+        for reference, candidate, source, dest in pairs:
+            replay = compare(source, dest)
+            lines.append(f'| {batch} | {reference} | {candidate} | {replay["identical_completions"]} | {replay["identical_round_ledgers"]} |')
+    lines.extend(['',
+        'Source: merge commit `1565629` on `astra/overhead`. Inputs: `results/P3_astra/integrated_<cap>_b<batch>_r<run>/`, including plan, result, rounds and iteration ledgers. Rebuild with `python3 code_astra/scripts/report_integrated_8b.py` from `final_project`.', '',
+        'The comma-list option was `--arms bf16_full,bf16_sparse,w4_sparse,w4_full`; omitting it selects the original three. Timing runs used `--stage-rows --parallel-cdf --fold-stall --timing-only`, budget fraction 0.05 and minimum 128. Repeat numbers identify separate executions with the same canonical arm order. Each completed arm is a checkpoint; an allocation resume can use a different physical A100.'])
     (ROOT/'integrated_report.md').write_text('\n'.join(lines) + '\n')
 
 
