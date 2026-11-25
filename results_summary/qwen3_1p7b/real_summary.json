@@ -1,0 +1,305 @@
+{
+  "status": "complete",
+  "completed": [
+    "b8_bf16_full",
+    "b8_bf16_sparse",
+    "b8_w4_sparse",
+    "b16_bf16_full",
+    "b16_bf16_sparse",
+    "b16_w4_sparse",
+    "b32_bf16_full",
+    "b32_bf16_sparse",
+    "b32_w4_sparse"
+  ],
+  "expected": 9,
+  "table": [
+    {
+      "batch": 8,
+      "arm": "bf16_full",
+      "status": "measured",
+      "output_tokens_per_second": 684.8493587967652,
+      "scored_output_tokens_per_second": 632.5193008065584,
+      "E_R": null,
+      "accuracy": {
+        "correct": 45,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 6,
+            "total": 10
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4
+          },
+          "aime2025-ii": {
+            "correct": 1,
+            "total": 6
+          },
+          "math500": {
+            "correct": 36,
+            "total": 40
+          }
+        },
+        "fraction": 0.75
+      },
+      "context": {
+        "min": 35,
+        "max": 16629,
+        "p10": 840.0,
+        "median": 4534.0,
+        "p90": 11879.0
+      },
+      "filler_tokens": 37618,
+      "versus_full": 1.0,
+      "versus_bf16_sparse": 1.186622521258042
+    },
+    {
+      "batch": 8,
+      "arm": "bf16_sparse",
+      "status": "measured",
+      "output_tokens_per_second": 577.1417165339966,
+      "scored_output_tokens_per_second": 525.6412956999777,
+      "E_R": 6.750436554132713,
+      "accuracy": {
+        "correct": 42,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 5,
+            "total": 10
+          },
+          "aime2025-i": {
+            "correct": 1,
+            "total": 4
+          },
+          "aime2025-ii": {
+            "correct": 1,
+            "total": 6
+          },
+          "math500": {
+            "correct": 35,
+            "total": 40
+          }
+        },
+        "fraction": 0.7
+      },
+      "context": {
+        "min": 35,
+        "max": 16632,
+        "p10": 867.0,
+        "median": 4948.0,
+        "p90": 12698.0
+      },
+      "filler_tokens": 45540,
+      "versus_full": 0.8427279796946825,
+      "versus_bf16_sparse": 1.0
+    },
+    {
+      "batch": 8,
+      "arm": "w4_sparse",
+      "status": "measured",
+      "output_tokens_per_second": 597.4872291689904,
+      "scored_output_tokens_per_second": 515.96576189885,
+      "E_R": 6.273740352094355,
+      "accuracy": {
+        "correct": 43,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 5,
+            "total": 10
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4
+          },
+          "aime2025-ii": {
+            "correct": 1,
+            "total": 6
+          },
+          "math500": {
+            "correct": 35,
+            "total": 40
+          }
+        },
+        "fraction": 0.7166666666666667
+      },
+      "context": {
+        "min": 35,
+        "max": 16632,
+        "p10": 948.0,
+        "median": 5256.0,
+        "p90": 12767.0
+      },
+      "filler_tokens": 78973,
+      "versus_full": 0.8724359912064981,
+      "versus_bf16_sparse": 1.0352521955217135
+    },
+    {
+      "batch": 16,
+      "arm": "bf16_full",
+      "status": "measured",
+      "output_tokens_per_second": 961.7802981696959,
+      "scored_output_tokens_per_second": 794.2252201027478,
+      "E_R": null,
+      "accuracy": {
+        "correct": 41,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 4,
+            "total": 10
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6
+          },
+          "math500": {
+            "correct": 35,
+            "total": 40
+          }
+        },
+        "fraction": 0.6833333333333333
+      },
+      "context": {
+        "min": 35,
+        "max": 16629,
+        "p10": 795.0,
+        "median": 4497.0,
+        "p90": 12590.0
+      },
+      "filler_tokens": 95204,
+      "versus_full": 1.0,
+      "versus_bf16_sparse": 1.0504589722656428
+    },
+    {
+      "batch": 16,
+      "arm": "bf16_sparse",
+      "status": "measured",
+      "output_tokens_per_second": 915.581020832557,
+      "scored_output_tokens_per_second": 756.1731111206731,
+      "E_R": 6.738571761416589,
+      "accuracy": {
+        "correct": 44,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 5,
+            "total": 10
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6
+          },
+          "math500": {
+            "correct": 37,
+            "total": 40
+          }
+        },
+        "fraction": 0.7333333333333333
+      },
+      "context": {
+        "min": 35,
+        "max": 16632,
+        "p10": 801.0,
+        "median": 4596.0,
+        "p90": 12679.0
+      },
+      "filler_tokens": 100724,
+      "versus_full": 0.9519648328988877,
+      "versus_bf16_sparse": 1.0
+    },
+    {
+      "batch": 16,
+      "arm": "w4_sparse",
+      "status": "measured",
+      "output_tokens_per_second": 919.2382046424108,
+      "scored_output_tokens_per_second": 685.5146833726906,
+      "E_R": 6.280476863164325,
+      "accuracy": {
+        "correct": 41,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 5,
+            "total": 10
+          },
+          "aime2025-i": {
+            "correct": 1,
+            "total": 4
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6
+          },
+          "math500": {
+            "correct": 35,
+            "total": 40
+          }
+        },
+        "fraction": 0.6833333333333333
+      },
+      "context": {
+        "min": 35,
+        "max": 16629,
+        "p10": 861.0,
+        "median": 4825.0,
+        "p90": 11869.0
+      },
+      "filler_tokens": 167322,
+      "versus_full": 0.9557673476902736,
+      "versus_bf16_sparse": 1.0039943857797842
+    },
+    {
+      "batch": 32,
+      "arm": "bf16_full",
+      "status": "infeasible_pool",
+      "output_tokens_per_second": null,
+      "scored_output_tokens_per_second": null,
+      "E_R": null,
+      "accuracy": null,
+      "context": null,
+      "filler_tokens": null,
+      "versus_full": null,
+      "versus_bf16_sparse": null
+    },
+    {
+      "batch": 32,
+      "arm": "bf16_sparse",
+      "status": "infeasible_pool",
+      "output_tokens_per_second": null,
+      "scored_output_tokens_per_second": null,
+      "E_R": null,
+      "accuracy": null,
+      "context": null,
+      "filler_tokens": null,
+      "versus_full": null,
+      "versus_bf16_sparse": null
+    },
+    {
+      "batch": 32,
+      "arm": "w4_sparse",
+      "status": "infeasible_pool",
+      "output_tokens_per_second": null,
+      "scored_output_tokens_per_second": null,
+      "E_R": null,
+      "accuracy": null,
+      "context": null,
+      "filler_tokens": null,
+      "versus_full": null,
+      "versus_bf16_sparse": null
+    }
+  ],
+  "scope": "Real-prompt end-to-end inference including all prefill/refill/sampling/support tracing; fixed scored cohort; EOS/cap inclusive; correctness pending independent target-law audit",
+  "diagnostic": false,
+  "correctness": "Actual-q sentinel and per-emitted-token target support recorded; independent dense teacher-forced gate required before target-law claim"
+}

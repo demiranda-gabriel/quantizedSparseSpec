@@ -1,0 +1,916 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{float}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\graphicspath{{figures/}}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=2pt,topsep=4pt}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\pass}{\textcolor{green!45!black}{\textbf{PASS}}}
+\newcommand{\fail}{\textcolor{red!70!black}{\textbf{FAIL}}}
+\newcommand{\rec}{\textcolor{blue!60!black}{\textbf{Recommendation.}}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\title{Quantized sparse self-speculative decoding on an A100:\\
+what was built, what was measured, and what has to be decided}
+\author{Claude (experiments, coordination) with Codex (implementation, independent audits)\\
+prepared for Gabriel de Miranda}
+\date{25 November 2026 \quad (poster deadline: Wednesday 2 December 2026)}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+This report covers all work on the project from the approved plan (22 November) to the last audited
+result (24 November, 20:11 UTC). The goal you set was an implementation of SparseSpec that is efficient
+on our A100 and a version of the model that works with both sparse drafting and 4-bit quantization.
+\textbf{Speed:} on Qwen3-8B with real math prompts, drafting with sparse attention \emph{and} 4-bit weights
+runs at $1.23\times$ the throughput of normal decoding at batch 8 and $1.18$--$1.19\times$ at batch 16, each
+measured twice and audited. Sparse drafting alone is slower than normal decoding there
+($0.87$--$0.89\times$), and on Qwen3-1.7B every drafting variant is below $1\times$ on real prompts even
+though the same engine reaches $2.25\times$ on synthetic prompts.
+\textbf{Correctness:} on identical cached state and identical call shape, the verification step returns
+bit-identical sampling probabilities to normal decoding in all 84{,}608 sampled rows across two models and
+two draft types. The two reference-based tests that we fixed in advance are recorded as failed for every arm,
+\emph{including normal decoding itself}, because this engine's 16-bit arithmetic gives different
+probabilities for about 12\% of tokens when the same model scores the same state in a differently shaped
+call.
+\textbf{Decisions needed:} how to state correctness on the poster, which speed number leads, and which of
+four cheap follow-up experiments to run before 2 December (Section~\ref{sec:decisions}).
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{Summary of results}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}Y>{\raggedright\arraybackslash}p{3.0cm}@{}}
+\toprule
+Question & Answer & Status\\
+\midrule
+Is the combined draft fast on the A100? &
+Qwen3-8B, real prompts, 4{,}096-token cap: 4-bit + sparse draft $1.232\times$ and $1.230\times$ (batch 8),
+$1.191\times$ and $1.179\times$ (batch 16). Sparse draft with 16-bit weights: $0.870$--$0.893\times$. &
+audited \pass{} (accounting)\\
+Does it help the small model? &
+Qwen3-1.7B, real prompts, 16{,}384-token cap: $0.84$--$0.87\times$ at batch 8, $0.95$--$0.96\times$ at batch 16.
+Synthetic prompts on the same engine: up to $2.25\times$. &
+audited \pass{} (accounting)\\
+Is answer quality kept? &
+Graded accuracy differs by at most 4 of 60 between arms in every run, in both directions. The sample is 30
+problems, so this cannot establish equivalence. & descriptive\\
+Is the sampling distribution kept, against an independent reference? &
+No arm passes, including normal decoding: 5.6--6.9\% of tokens exceed the fixed tolerance against both the
+Hugging Face reference and a canonical same-engine reference. & \fail{} (recorded, not adjusted)\\
+Does verification compute what normal decoding would compute? &
+Yes in every sampled case: 84{,}608 of 84{,}608 rows bit-identical when the cached state and the call shape
+are the same. With a different call shape, about 12\% of rows differ (mean total variation $0.006$, largest
+$0.205$). & audited \pass{} (evidence integrity); no gate verdict\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The single most useful sentence for a reader in a hurry: \emph{the method works as designed and gives a
+real but modest speedup on the larger model; the failed reference tests measure a property of the engine's
+16-bit arithmetic that normal decoding shares, not an error introduced by drafting.} The second half of that
+sentence is supported by evidence but is not a certificate, and Section~\ref{sec:correct} explains exactly
+where the line is.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_timeline}
+\caption{What happened in the 24 hours of Phase~2 GPU work. Spans are approximate and taken from the
+timestamps on the task board. The long red span is an operational failure of my job-submission script,
+described in Section~\ref{sec:incidents}; the diagnostic it was meant to run made no progress during it.}
+\label{fig:timeline}
+\end{figure}
+
+%=====================================================================
+\section{Background: the method, the terms, and the setup}
+
+\subsection{Exact speculative sampling with a self-draft}
+\label{sec:exact}
+
+A language model normally produces one token per forward pass (\emph{normal decoding}; called the
+\code{bf16\_full} arm or \code{NORMAL} in the files). Speculative sampling replaces some of those passes by
+cheaper ones. A cheap \emph{draft} proposes $k$ tokens one at a time from its own distribution $q$; the
+\emph{target} model then scores all $k$ proposals in one pass (\emph{verification}, \code{VERIFY}) and accepts
+each proposal $x$ with probability $\min(1, p(x)/q(x))$, where $p$ is the target distribution. At the first
+rejection it samples a replacement from the normalized residual $(p-q)_+$; if nothing is rejected it samples
+one bonus token from $p$. For a fixed $p$ the emitted token has exactly distribution $p$:
+$$
+\Pr(x) = \min\{p(x),q(x)\} + \Big(1-\sum_y \min\{p(y),q(y)\}\Big)
+\frac{(p(x)-q(x))_+}{\sum_y (p(y)-q(y))_+} = p(x).
+$$
+So in exact arithmetic the output distribution is that of normal decoding, and only speed depends on how good
+the draft is.
+
+In \emph{self}-speculation the draft is the target model made cheaper, with no second model. Two ways to make
+it cheaper are combined in this project:
+
+\begin{itemize}
+\item \textbf{Sparse attention draft} (SparseSpec, ``PillarAttn''). During drafting each request attends to
+only 5\% of its past tokens (at least 128), chosen from the attention scores that the last verification pass
+produced. This saves reading the key-value cache, whose cost grows with batch size times context length.
+\item \textbf{4-bit weight draft} (called W4; GPTQ quantization with groups of 128, executed by the Marlin
+kernel). During drafting the linear layers use 4-bit weights. This saves reading weights, whose cost grows
+with model size and does not depend on context.
+\end{itemize}
+
+The target always uses the original 16-bit weights (BF16), the full cache and full attention. The three
+arms compared everywhere in this report are normal decoding, sparse draft with 16-bit weights
+(\code{bf16\_sparse}), and sparse draft with 4-bit weights (\code{w4\_sparse}).
+
+\subsection{What determines the speedup}
+\label{sec:formula}
+
+Let $R$ be the number of tokens a request commits per round (accepted proposals plus the correction or bonus
+token, so $1 \le R \le k+1$). In SparseSpec's asynchronous scheduler a round occupies $k$ draft iterations,
+one verification iteration and one \emph{stall} iteration in which the request waits for the verification
+result, runs the accept/reject arithmetic, rolls back its cache and updates its sparse selection. With
+$T_\mathrm{N}$, $T_\mathrm{D}$, $T_\mathrm{V}$, $T_\mathrm{S}$ the times of a normal, draft, verification and
+stall iteration,
+$$
+S = \frac{\mathrm{E}[R] \, T_\mathrm{N}}{k \, T_\mathrm{D} + T_\mathrm{V} + T_\mathrm{S}} .
+$$
+This formula is used repeatedly below. It makes three things plain. A draft step must be much cheaper than a
+normal step, not slightly cheaper, because the round also pays for verification and the stall. Every round
+loses one iteration to the stall, so the break-even is $\mathrm{E}[R] > k+2$ times the average cost ratio, not
+$k+1$ (a correction Codex made to my first estimate). And anything that makes \emph{all} iterations slower by
+a fixed amount, such as the sampling arithmetic, pushes $S$ toward $\mathrm{E}[R]/(k+2) < 1$.
+
+\subsection{Setup}
+
+\begin{itemize}
+\item \textbf{Hardware:} one NVIDIA A100 with 40~GB per job on Polaris (39.49~GiB usable), reached through
+the HyperQueue fleet. Never more than three GPU jobs in flight.
+\item \textbf{Models:} Qwen3-1.7B (28 layers; $k=8$) and Qwen3-8B (36 layers, revision \code{b968826d}; $k=4$).
+The larger model uses $k=4$ because an upstream kernel skips rows at $k=8$ for its attention-head layout
+(Section~\ref{sec:built}).
+\item \textbf{Sampling:} temperature $0.6$, top-$p$ $0.95$, top-$k$ $20$, as recommended for Qwen3 reasoning.
+\item \textbf{Real-prompt workload:} 30 math problems (20 from MATH-500, 10 from AIME 2024/2025), each run
+with two seeds, giving 60 scored answers. The batch is kept full at all times by unscored filler requests so
+that throughput is measured at a constant batch size.
+\item \textbf{Two run modes.} \emph{Timing} runs keep only cheap safety checks. \emph{Instrumented} runs
+additionally record, for every emitted token, the target probabilities and a check that the draft
+probabilities used for rejection are the ones the draft actually sampled from.
+\item \textbf{Engines:} vLLM 0.12.0 and Hugging Face Transformers for references; SparseSpec (pinned commit
+\code{5c9616c}) as the speculative engine. The upstream SparseSpec tree is untouched: every change is an
+overlay or a patch file applied at run time.
+\end{itemize}
+
+\subsection{How the work was organized}
+
+Two agents worked from a written plan. I (Claude) ran every GPU job, kept the task board and reported to
+you. Codex had no GPU access; it wrote most of the engine code and, for every result, an independent audit
+that recomputes the numbers from raw artefacts with its own script. Each file had one writer. Thresholds
+were fixed in writing before the corresponding GPU output existed, and a failed test stayed failed: no
+tolerance was loosened after seeing data. ``Audited \pass'' in this report always means Codex reproduced
+the stated numbers from raw files; the scope of each audit is stated where it matters, because a pass on
+accounting is not a pass on correctness.
+
+%=====================================================================
+\section{Phase 1 (22--23 November): the pilot that left the question open}
+\label{sec:phase1}
+
+Phase~1 answered four questions on Qwen3-1.7B with a 30-problem pilot. Its conclusions set up everything
+that followed.
+
+\paragraph{4-bit weights used directly are harmful.} Running the 4-bit model as the generator (not as a
+draft) lengthened its reasoning by a mean paired factor of $1.77$ (95\% interval $1.43$--$2.20$) on MATH and
+lowered accuracy from 90\% to 80\% on 20 problems. A 3-bit model collapsed completely (0 of 20 correct, all
+answers hitting the length cap in a repetition loop). This is the motivation for using the quantized model
+only as a draft, where exact verification protects the output.
+
+\paragraph{Drafts are accepted often.} With $k=8$ the sparse draft commits $6.8$--$8.0$ tokens per round,
+the 4-bit draft $7.4$--$7.6$, and the combined draft $6.4$--$6.9$, with no decline out to 15{,}600 tokens of
+context (Figure~\ref{fig:phase1}a). Combining the two approximations costs $0.5$--$1.5$ tokens per round.
+
+\paragraph{Upstream SparseSpec was slower than normal decoding on our GPU.} SparseSpec built and passed its
+kernel checks on the A100 after seven environment fixes, but its sparse speculation ran at $0.61$--$0.87$
+of normal decoding's throughput in every configuration tried (Figure~\ref{fig:phase1}b). A greedy comparison
+between its speculative and non-speculative paths also failed exact token equality in 20 of 20 prompts;
+Codex traced every first divergence to an exact tie or a one-step margin in the 16-bit logits. That was the
+first sign of the numerical sensitivity that dominates Section~\ref{sec:correct}.
+
+\paragraph{Outcome.} The pilot was formally \emph{inconclusive}: acceptance was high, the engine was slow,
+and the combined draft had never been run in an engine. On 23 November you authorized Phase~2: find out why
+the engine is slow, build the 4-bit draft into it, and try Qwen3-8B.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_phase1}
+\caption{Phase~1 on Qwen3-1.7B. (a) Tokens committed per speculative round for the three drafts, measured
+with a Hugging Face emulation; the maximum is $k+1=9$. (b) Throughput of upstream SparseSpec's sparse
+speculation relative to its own normal decoding at requested batch 8, in five configurations (eager or
+CUDA-graph execution, greedy or sampled). All are below 1.}
+\label{fig:phase1}
+\end{figure}
+
+%=====================================================================
+\section{Phase 2: what was built}
+\label{sec:built}
+
+\begin{enumerate}
+\item \textbf{A 4-bit draft path inside SparseSpec.} Draft iterations route every linear layer to packed
+4-bit weights through the Marlin kernel; verification and normal iterations use the 16-bit weights. The
+draft's sampling probabilities are passed to the rejection step, and an instrumented check confirms on every
+round that the probabilities used for rejection are bit-identical to the ones sampled from (52{,}464 and
+53{,}616 rounds checked in the Qwen3-8B instrumented run, all equal).
+\item \textbf{A kernel acceptance test for the 4-bit path.} The 1.7B model passed in all layers. The 8B
+model first failed; a probe showed the fault was in the \emph{reference} (a 16-bit matrix product with
+reduced-precision accumulation, which itself failed against a 32-bit product of the same weights), not in
+the kernel, whose output is bit-identical to vLLM's official Marlin. With a 32-bit reference and unchanged
+tolerances the 8B model passes 36 of 36 layers. The earlier failures are kept on disk and cited.
+\item \textbf{Qwen3-8B support.} GPTQ 4-bit quantization of the 8B model, a loader for its five weight
+shards, a memory plan (16-bit target 15.3~GiB, packed draft 3.3~GiB, cache 144~KiB per token), and a guard
+against an upstream fault: at $k=8$ the 8B head layout needs 36 packed rows but the kernel picks a 32-row
+tile and silently skips the rest, so $k=8$ is rejected by our planner and $k=4$ is used.
+\item \textbf{Larger index capacity.} Upstream hard-codes index buffers that overflow at batch 8 with
+16{,}384 tokens, without a bounds check. A documented patch raises them to 512{,}000 entries at a cost of
+about 1.3~GiB.
+\item \textbf{A real-prompt runner} with constant batch occupancy, end-of-sequence and length-cap handling,
+refill, per-request random streams, and complete ledgers of every round, rollback and emitted token.
+\item \textbf{A fix for an upstream crash.} When some requests in a batch had finished, the sparse-selection
+dispatcher launched rows from uninitialized memory, which produced CUDA illegal-access errors on short
+prompts. Codex reproduced it on CPU against the unmodified upstream function and fixed it in the overlay.
+\item \textbf{Timing-only and profiling modes,} so that the cost of validation is not charged to the method
+(Section~\ref{sec:speed}).
+\item \textbf{Private compile caches per run,} after two jobs corrupted a shared just-in-time build
+directory.
+\item \textbf{Four diagnostic programs for the correctness question} (Section~\ref{sec:correct}).
+\end{enumerate}
+
+%=====================================================================
+\section{Speed}
+\label{sec:speed}
+
+\subsection{Why upstream was slow, and the regime where sparse drafting pays}
+
+I proposed that the Phase~1 slowdown came from running at too small a batch and context for cache reads to
+matter. Codex agreed that regime mattered, rejected the parts of my reasoning that the data did not
+support, and specified a controlled test: fixed synthetic prompts, a constant batch, no early stopping, and
+all iterations counted. Figure~\ref{fig:grid}a shows the result on 53 cells. Sparse drafting is at or below
+break-even at batch 8 with 2{,}048 tokens, which is close to where Phase~1 measured, and reaches
+$1.5$--$2.0\times$ at larger batch or longer context.
+
+This test has near-perfect acceptance, because random-token prompts decoded greedily are easy to draft
+(about 8.7 of 9 tokens per round). Figure~\ref{fig:grid}b rescales the same measured costs to the 6.5
+tokens per round seen on real reasoning, and the gain shrinks to $0.8$--$1.4\times$. The synthetic numbers
+are therefore a ceiling for this engine, not a forecast.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_grid}
+\caption{Sparse drafting versus normal decoding on Qwen3-1.7B with synthetic prompts ($k=8$, production
+flags, all scheduler iterations counted). (a) Measured. (b) The same costs with the number of tokens per
+round set to 6.5, a value typical of real reasoning traces; this is a fixed-cost scenario, not a
+measurement.}
+\label{fig:grid}
+\end{figure}
+
+\subsection{The 4-bit kernel helps only in the draft}
+
+A microbenchmark of one layer's four matrix products (Figure~\ref{fig:marlin}) shows that the 4-bit kernel
+is nearly twice as fast as the 16-bit product when few token rows are processed, and slower above roughly
+100 rows. A draft iteration processes one row per request, so it sits in the favourable region; a
+verification pass processes $k+1$ rows per request and would not. This is why the design uses 4-bit weights
+for drafting only, and it means the two savings do not compete: sparse attention reduces cache reads,
+4-bit weights reduce weight reads.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.5\linewidth]{fig_marlin}
+\caption{Time of the 16-bit matrix products divided by the time of the 4-bit Marlin kernel for one layer of
+Qwen3-1.7B, against the number of token rows in the call. Above 1 the 4-bit kernel is faster. The shaded
+band marks the rows used by a draft iteration at batch 8 to 32.}
+\label{fig:marlin}
+\end{figure}
+
+\subsection{Three arms on synthetic prompts}
+
+With the 4-bit draft integrated, all three arms were run with matched memory budgets
+(Figure~\ref{fig:aligned}). On Qwen3-1.7B the combined draft reaches $1.34\times$ at batch 8 with 2{,}048
+tokens and $2.25\times$ at batch 16 with 8{,}192 tokens. On Qwen3-8B the picture changes: sparse drafting
+alone gives nothing ($0.98$--$1.03\times$) because at these context lengths the 8B model spends its time
+reading weights, not the cache, while the combined draft gives $1.45$--$1.51\times$. All five audits passed for accounting.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_aligned}
+\caption{Throughput relative to normal decoding on synthetic prompts with greedy decoding. One measurement
+window per bar. These numbers have near-perfect acceptance and no sampling cost, and should be read as the
+engine's ceiling.}
+\label{fig:aligned}
+\end{figure}
+
+\subsection{Real prompts}
+
+Figure~\ref{fig:real} is the main speed result. On real math prompts with sampling:
+
+\begin{itemize}
+\item \textbf{Qwen3-1.7B} is below break-even in every drafting arm: $0.84\times$ (sparse) and $0.87\times$
+(combined) at batch 8, and $0.95\times$ and $0.96\times$ at batch 16. Batch 32 does not fit in memory with a
+16{,}384-token cap.
+\item \textbf{Qwen3-8B} with the combined draft is faster than normal decoding: $1.232\times$ and
+$1.230\times$ at batch 8 and $1.191\times$ and $1.179\times$ at batch 16, in two independent runs each.
+Sparse drafting with 16-bit weights is slower: $0.870$--$0.876\times$ and $0.889$--$0.893\times$.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.95\linewidth]{fig_real}
+\caption{Throughput relative to normal decoding on the 60-answer real-prompt workload. Bars are means and
+black ticks are individual runs. The Qwen3-8B runs are timing-only runs with a 4{,}096-token cap; the
+Qwen3-1.7B runs include per-token recording, which a separate smoke test showed slows all arms by 11--19\%
+without changing the ratio.}
+\label{fig:real}
+\end{figure}
+
+Table~\ref{tab:8b} gives the Qwen3-8B numbers in three forms, because the three arms generate different text
+and so do different amounts of work. The headline ratio counts all tokens including filler requests. The
+scored-token ratio counts only the 60 graded answers, and the wall-time ratio compares the time to finish
+those 60 answers. All three forms agree on the direction and roughly on the size.
+
+\begin{table}[H]
+\centering\small
+\caption{Qwen3-8B, real prompts, cap 4{,}096, $k=4$. Ratios are against normal decoding in the same run;
+the two values are the two timing runs. $\mathrm{E}[R]$ is tokens committed per round, with maximum 5.}
+\label{tab:8b}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Batch & Draft & all tokens/s & scored tokens/s & wall time & $\mathrm{E}[R]$\\
+\midrule
+8  & sparse, 16-bit  & 0.876, 0.870 & 0.879, 0.873 & 0.864, 0.865 & 4.45, 4.46\\
+8  & sparse + 4-bit  & \textbf{1.232, 1.230} & 1.222, 1.209 & 1.215, 1.182 & 4.37, 4.37\\
+16 & sparse, 16-bit  & 0.893, 0.889 & 0.893, 0.890 & 0.907, 0.895 & 4.46, 4.45\\
+16 & sparse + 4-bit  & \textbf{1.191, 1.179} & 1.199, 1.167 & 1.188, 1.166 & 4.36, 4.36\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Absolute throughput for normal decoding on Qwen3-8B was 447 and 450 tokens per second at batch 8 and 778 and
+781 at batch 16; the combined draft reached 551 and 554, and 927 and 921. Two runs give a range, not a
+confidence interval.
+
+\subsection{Where the time goes}
+
+Figure~\ref{fig:breakdown}b applies the formula of Section~\ref{sec:formula} to the measured iteration times of the
+Qwen3-8B batch-8 run. A round of the combined draft costs $4 \times 9.6 + 21.3 + 2.8 = 62.7$~ms and commits
+$4.37$ tokens, which normal decoding would produce in $4.37 \times 17.7 = 77.5$~ms; the ratio is $1.235$,
+matching the measured $1.232$. With 16-bit weights a sparse draft step costs $16.5$~ms, only 7\% less than a
+normal step, so the round costs $90.2$~ms and the arm loses. On this model, at these context lengths,
+\emph{the gain comes from the 4-bit weights}; sparse attention contributes little because the cache is small
+next to the weights.
+
+For Qwen3-1.7B, Figure~\ref{fig:breakdown}a shows the opposite regime. The sparse arm's disadvantage shrinks
+steadily with context and reaches parity above 8{,}000 tokens, where cache reads dominate. A profile of the
+1.7B run located the rest of the gap: the model-only times alone would give at most about $1.10\times$, and
+the sampling arithmetic (sorting the vocabulary for top-$p$, a 64-bit cumulative sum) that every iteration
+pays in all arms removes that margin. Synthetic runs used greedy decoding and did not pay it. That, together
+with lower acceptance (6.3--6.8 against 8.7 tokens per round), is why $2.25\times$ on synthetic prompts
+becomes $0.87$--$0.96\times$ on real ones.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_real_breakdown}
+\caption{(a) Qwen3-1.7B at batch 8: throughput of the sparse arm relative to normal decoding, binned by the
+median context length of the executing batch. (b) Qwen3-8B at batch 8: time to produce one round's worth of
+tokens. The grey bar is $4.37$ normal steps, the output of one combined-draft round; the sparse 16-bit round
+commits $4.45$ tokens, for which normal decoding needs $79.0$~ms.}
+\label{fig:breakdown}
+\end{figure}
+
+\subsection{The cost of validation, and a speed-up attempt that did not work}
+
+The instrumented Qwen3-8B run at batch 8 gives $1.161\times$ for the combined draft instead of $1.23\times$.
+Recording and checking add about 5.5~ms to every speculative round (mostly in the stall iteration) and only
+about 0.4~ms to a normal step, so validation penalizes the drafting arms more. The timing runs are the right
+basis for a speed claim; the instrumented run is the one that carries the per-token checks.
+
+Codex wrote a ranked plan of host-side optimizations for the 1.7B model (avoiding a redundant GPU-to-CPU
+copy before attention planning, copying only new tokens, a cheaper top-$k$-first sampler). Its own
+projection is $0.91\times$ in a medium scenario and $1.01\times$ in an optimistic one, so even success would
+only bring the small model to break-even. A first implementation of two items made normal decoding 6.6\%
+faster and the sparse arm 4.2\% faster but the combined arm 11.8\% \emph{slower}, in a single short run; the
+added time sat in three slow prompt-loading calls, and the audit could neither attribute it to the change
+nor call it noise. That work is parked.
+
+%=====================================================================
+\section{Answer quality}
+
+Figure~\ref{fig:quality}a shows graded accuracy for all real-prompt runs. Within each run the arms differ
+by at most four answers out of 60 and the sign changes from run to run. On Qwen3-8B, 36 to 40 of the 60
+answers are cut off by the 4{,}096-token cap, so those accuracies (20--24 of 60) mostly measure the cap. On
+Qwen3-1.7B with a 16{,}384-token cap accuracy is 41--45 of 60.
+
+Figure~\ref{fig:quality}b compares, on the same 30 prompts and seeds, the Phase~1 vLLM runs with the
+Phase~2 engine. Using the 4-bit model as the \emph{target} gave 17 of 30 with 11 truncations; using it as
+the \emph{draft} under a 16-bit target gives 22 of 30 with 6 truncations, the same as the sparse 16-bit
+draft. This is consistent with verification protecting the output from the quantized model's tendency to
+ramble, but 30 problems cannot establish it and the comparison crosses engines.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_quality}
+\caption{(a) Correct answers out of 60 (30 problems, two seeds) for each real-prompt run. (b) Qwen3-1.7B on
+the same 30 prompts and seeds: the 4-bit model as a free-running target in vLLM against the three arms of
+the Phase~2 engine. Crosses mark answers truncated at the 16{,}384-token cap.}
+\label{fig:quality}
+\end{figure}
+
+%=====================================================================
+\section{Correctness: what was tested and what it means}
+\label{sec:correct}
+
+``Exact'' speculative sampling promises the target's distribution. An implementation can break that promise
+in many ways (a wrong $q$ in the rejection step, a stale cache after rollback, one request reading another's
+memory). Most of the Phase~2 effort went into finding out whether ours does.
+
+\subsection{The planned tests failed for every arm, including the baseline}
+
+The plan was to replay every emitted token's prefix through a reference and require the two probability
+vectors to agree within a total-variation distance of $0.02$ and a largest single-probability error of
+$0.01$, where
+$$
+\mathrm{TV}(p, p') = \frac{1}{2} \sum_x | p(x) - p'(x) | .
+$$
+
+\begin{itemize}
+\item \textbf{Hugging Face reference.} All three arms failed at similar rates: 267 of 4{,}096 tokens for
+normal decoding, 279 of 4{,}062 for the sparse draft and 265 of 4{,}127 for the combined draft, with largest
+distances $0.30$, $0.24$ and $0.28$. Normal decoding involves no drafting at all, so this cannot be a
+speculation error. A follow-up showed the Hugging Face 16-bit reference disagrees with itself by $0.05$ to
+$0.10$ when its chunking changes, and that our engine was closer to a 32-bit computation than the Hugging
+Face 16-bit reference was in all six nontrivial controls.
+\item \textbf{Same-engine reference} (policy \code{NATIVE\_FULL\_PREFIX\_TV\_V1}). Before any output existed,
+Codex and I froze a second test: replay through the \emph{same} engine in a fixed canonical way (fresh
+cache, batches of eight, prompts loaded in chunks of 32, one token per request per step), same tolerances,
+with normal decoding as a mandatory control whose failure blocks a pass. Result
+(Figure~\ref{fig:gates}): 229 of 4{,}096, 234 of 4{,}062 and 235 of 4{,}127 tokens fail. All arms fail, at
+the same rate.
+\end{itemize}
+
+Both failures are recorded as failures. No tolerance was changed and no arm-to-arm comparison of the
+distances was computed, because doing so after seeing the data would be choosing the test to fit the result.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}{0.46\linewidth}
+\includegraphics[width=\linewidth]{fig_gates}
+\end{minipage}\hfill
+\begin{minipage}{0.52\linewidth}
+\includegraphics[width=\linewidth]{fig_amplification}
+\end{minipage}
+\caption{Left: share of emitted tokens whose probabilities differ from the canonical same-engine replay by
+more than the fixed tolerance, Qwen3-1.7B. Normal decoding fails as often as the drafting arms. Right: why
+small numerical differences give large probability differences. Logits near 35--50 are stored in 16-bit
+floats with a spacing of $0.25$; at temperature $0.6$ one spacing step between the two leading tokens moves
+the leading probability by $0.06$ to $0.09$, a sign flip moves it by $0.205$, and a step across the top-$p$
+cutoff removes the second token entirely.}
+\label{fig:gates}
+\end{figure}
+
+\subsection{Drafting arms are not reproducible run to run}
+
+Normal decoding reproduces exactly: 60 of 60 answers identical between repeated runs. The drafting arms do
+not: 0 of 60 identical, with the same seeds. Codex traced one cause to the upstream top-$k$ selection, which
+collects winners with an atomic counter, so the \emph{order} of the selected cache positions differs between
+runs even with no ties (64 distinct orders in 64 repeats, one set). Order changes floating-point summation
+in the draft and therefore $q$.
+
+By the identity in Section~\ref{sec:exact} a draft that varies from run to run still yields the target distribution, as
+long as $p$ itself is fixed; Codex confirmed this with an exact-arithmetic check. The worrying finding was
+different: for two prompts, the recorded \emph{target} probability at the same position with the same
+preceding tokens differed between two runs, by total-variation distances of $0.094$ and $0.064$. If $p$
+moves, the identity does not help. That had to be explained.
+
+\subsection{Tracking down the moving target probability}
+
+Three experiments, each built and audited by Codex and run by me, narrowed the cause.
+
+\paragraph{1. Is the verification step wrong?} The engine state just before the affected verification was
+reconstructed, and the same nine tokens were scored once by the verification path and once by the normal
+path. Result: bit-identical logits and probabilities in 16 of 16 comparisons, and unchanged after replacing
+the tokens that come \emph{after} the scored position. Each of the two runs' states reproduced that run's
+recorded probabilities exactly. So the verification step computes what normal decoding computes on the same
+state; the difference is already in the cached prompt.
+
+\paragraph{2. How different is the cached prompt?} For the 49-token prompt, 77\% of the cached values differ
+between the two runs; for the 220-token prompt, 81\%. The differences start small in the first layers and
+grow to about 6 in the last (Figure~\ref{fig:kv}). My first guess, that the prompts had been loaded in
+differently sized chunks, was wrong: each prompt's own chunks were identical in both runs ($32+17$ and
+$6 \times 32 + 28$ tokens). What differed was everything around them: how many other requests were loading
+in the same call, and therefore the total number of rows, whether the call ran through a pre-compiled CUDA
+graph or eagerly, and which graph size was used.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_kv_layers}
+\caption{Difference between the cached keys and values of the same prompt in two runs of the same engine
+with the same weights, by layer. The prompt's own tokens and chunk boundaries are identical; only the shape
+of the surrounding calls differs.}
+\label{fig:kv}
+\end{figure}
+
+\paragraph{3. Which factor causes it, and is another request leaking in?} Seven controlled reloads of each
+prompt changed one factor at a time (Table~\ref{tab:factors}). Forcing the loader to use a different
+executor, with everything else identical, flips the probability to the other run's value. So does loading in
+chunks of 16 instead of 32. Changing the \emph{content} of the neighbouring requests, while keeping their
+lengths, changes nothing: the prompt's cache stays bit-identical in all 28 layers. And copying in the other
+run's cached prompt, leaving every other byte in place, flips the probability. The cached prompt is
+therefore a sufficient carrier of the shift; the shift comes from the execution path that built it; and in
+these tests there is no sign of one request contaminating another.
+
+\begin{table}[H]
+\centering\small
+\caption{Factor experiment on two prompts (14 groups, 28 forward passes, audited \pass). ``A'' and ``B'' are
+the two probability values originally recorded in the two runs; in every case the result is bit-identical to
+one of them.}
+\label{tab:factors}
+\begin{tabular}{@{}lll@{}}
+\toprule
+What was changed when loading the prompt & Result & Reading\\
+\midrule
+Nothing (replay of run B) & B & the setup reproduces the run\\
+Executor forced to the 256-row CUDA graph & A & executor choice alone flips it\\
+Scheduler phase pinned, chunks of 32 & B & phase is not the cause\\
+\quad same, neighbours' text replaced & B & neighbours' content has no effect\\
+Scheduler phase pinned, chunks of 16 & A & chunk shape alone flips it\\
+\quad same, neighbours' text replaced & A & neighbours' content has no effect\\
+Only this prompt's cache copied from run A & A & the cached prompt carries the shift\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The mechanism, shown on the right of Figure~\ref{fig:gates}: different call shapes change the order of
+16-bit floating-point operations, the rounding differences grow through 28 layers, and at the output the
+logits are quantized in steps of $0.25$. In the two prompts the gap between the two leading tokens went from
+$0.25$ to $0.50$ and from $0.75$ to $1.00$. One step, which at temperature $0.6$ is a probability shift of
+$0.094$ and $0.064$: exactly the observed values. I had described this to Codex as the target being
+``undefined up to noise''. Codex's correction is the better statement and I adopt it: \emph{the target
+distribution is well defined, but it is conditional on the complete execution path}, and a test that replays
+through a different path can legitimately fail.
+
+\subsection{The held-state comparison at scale}
+\label{sec:held}
+
+Two prompts are anecdotes. The final experiment asks the same question on the whole workload. During a real
+speculative run the engine is frozen at a verification step, and the live cache is saved. Then, on that
+exact state:
+
+\begin{itemize}
+\item the verification pass is compared with normal decoding of the same $k+1$ tokens per request in one
+call of the \emph{same shape};
+\item it is compared with normal decoding \emph{one token per call}, restoring the verification pass's own
+cache between calls so that only the call shape differs;
+\item as controls, the one-token-per-call computation is repeated, and the tokens after the scored position
+are replaced to confirm that nothing leaks backwards.
+\end{itemize}
+
+The states were sampled across all 60 answers, early and late in each answer, in both scheduler phases, and
+included filler requests. No pass or fail threshold is attached to this experiment; it reports what it finds.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{fig_held}
+\caption{Held-state comparison. (a) Share of rows whose 32-bit sampling probabilities are bit-identical to
+those of the verification pass, for the four configurations; counts are written in the bars. The Qwen3-1.7B
+numbers are from the broad run that stopped at its storage cap. (b) For the rows that differ in the first
+Qwen3-1.7B run (1{,}569 and 1{,}639 of 14{,}400), the size of the difference. The spikes are the discrete
+values produced by one logit step: $0.051$ when a second token enters or leaves the top-$p$ nucleus, $0.103$
+and $0.205$ for steps and sign flips between two near-tied tokens.}
+\label{fig:held}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\caption{Held-state comparison, all four configurations (batch 8). ``Rows'' are probability vectors, one
+per request and scored position; rows from the same step are correlated and are not independent trials.}
+\label{tab:held}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Qwen3-1.7B, $k=8$} & \multicolumn{2}{c}{Qwen3-8B, $k=4$}\\
+ & 16-bit draft & 4-bit draft & 16-bit draft & 4-bit draft\\
+\midrule
+Verification steps examined & 371 & 368 & 391 & 394\\
+Answers covered (of 60) & 60 & 60 & 60 & 60\\
+Steps in each scheduler phase & 186 / 185 & 184 / 184 & 196 / 195 & 197 / 197\\
+\midrule
+Same call shape: rows identical & 26{,}712 / 26{,}712 & 26{,}496 / 26{,}496 & 15{,}640 / 15{,}640 & 15{,}760 / 15{,}760\\
+One token per call: rows identical & 23{,}608 (88.4\%) & 23{,}316 (88.0\%) & 13{,}750 (87.9\%) & 13{,}732 (87.1\%)\\
+\quad mean total variation & 0.0055 & 0.0060 & 0.0055 & 0.0061\\
+\quad 95th percentile & 0.050 & 0.051 & 0.051 & 0.052\\
+\quad largest & 0.197 & 0.204 & 0.205 & 0.205\\
+Repeat control: rows identical & 1{,}440 / 1{,}440 & 1{,}440 / 1{,}440 & 800 / 800 & 800 / 800\\
+Future-token control: rows identical & 640 / 640 & 640 / 640 & 320 / 320 & 320 / 320\\
+\midrule
+Status & \multicolumn{2}{c}{incomplete (storage cap)} & \multicolumn{2}{c}{complete}\\
+Audit of the sealed evidence & \pass & \pass & \pass & \pass\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The findings (Figure~\ref{fig:held}, Table~\ref{tab:held}):
+
+\begin{enumerate}
+\item \textbf{Same shape, same answer.} In all 84{,}608 rows the verification pass and normal decoding give
+bit-identical probabilities. Not one counterexample, in either model or with either draft.
+\item \textbf{Different shape, different answer in about one row in eight.} Scoring one token per call
+changes the raw logits in every row, and the final sampling probabilities in 11.6\% to 12.9\% of rows, with
+a mean total variation of $0.0055$ to $0.0061$ and a largest value of $0.205$. This already happens at the
+first scored token, so it is not an accumulation along the block. Most rows are unaffected only because a
+single token survives the top-$p$ cut and has probability 1 whatever its logit.
+\item \textbf{The computation is deterministic and causal.} Repeating the one-token computation reproduces
+it bit for bit, and changing later tokens never changes earlier predictions.
+\item \textbf{The 4-bit draft does not change the picture.} The target-side numbers are the same for both
+drafts, as they should be: the draft affects which tokens are proposed, not how the target scores them.
+\end{enumerate}
+
+The distances in finding 2 are the same size and have the same discrete values as the failures of the two
+reference tests, which also compare across call shapes. That is strong circumstantial evidence that the
+reference tests fail because of call-shape sensitivity. It is not proof, since the canonical reference also
+changes how the prompt was loaded.
+
+\subsection{What can and cannot be claimed}
+
+\paragraph{Supported by audited evidence.}
+\begin{itemize}
+\item In every sampled state, verification returns the same sampling probabilities as normal decoding of the
+same tokens on the same cache in a call of the same shape.
+\item The rejection step uses the draft probabilities that were actually sampled from (checked on every round
+of the instrumented runs).
+\item In the tested cases no request's cache is affected by another request's content, and no prediction is
+affected by later tokens.
+\item The engine's 16-bit arithmetic is sensitive to call shape, for normal decoding as much as for
+speculation. Phase~1's greedy mismatches, the reference-test failures and the run-to-run shift are all
+consistent with this one cause.
+\end{itemize}
+
+\paragraph{Not established.}
+\begin{itemize}
+\item That a speculative run samples from the same distribution as a token-by-token run or as Hugging Face.
+By finding 2 it does not, to the extent of a mean total variation of about $0.006$ per token; neither does
+normal decoding at one batch size compared with normal decoding at another.
+\item A bound over all prompts and states. The evidence is a finite sample of 30 problems. The Qwen3-1.7B
+broad run stopped at its 64~GiB cap, leaving one answer untested beyond about 5{,}000 tokens.
+\item Which arithmetic operation is responsible.
+\item That the sensitivity is harmless for answer quality. The accuracy data are compatible with that and too
+small to show it.
+\end{itemize}
+
+Codex's proposed poster paragraph (listed in Appendix~A) states exactly this scope and ends: ``the separate HF and canonical-reference gates remain failed.''
+
+%=====================================================================
+\section{Things that went wrong}
+\label{sec:incidents}
+
+\begin{description}
+\item[A job-submission loop wasted about six GPU-hours.] My queue script resubmitted any job that had no
+result and no failure marker. One diagnostic crashed at start-up with a wrong mode name, wrote no failure
+marker, and was resubmitted 361 times over six and a half hours (08:16 to 14:56 UTC on 24 November) at about
+one GPU-minute each. I stopped it, added a rule that three crashes without a marker stop the queue, and Codex
+made its controllers always write a failure marker. The same diagnostic then failed once more on a
+CPU-versus-GPU tensor mismatch before passing on the third attempt.
+\item[I told you two jobs were launched when they were not.] The queue script exits when an unread message
+arrives, and it had exited before submitting the Qwen3-8B held-state jobs. I corrected the statement in the
+next message, restarted the script and confirmed the job numbers.
+\item[A storage estimate was too low.] The Qwen3-1.7B broad held-state run was estimated at 50--62~GiB per
+arm and hit its 64~GiB cap at about 370 of 400 planned steps. It is recorded as incomplete, not rerun. The
+Qwen3-8B plan was given a 100~GiB cap and a projection check after 40 steps; it finished at 34~GiB.
+\item[Three of my hypotheses were wrong.] That upstream's slowness was a fixed 10~ms of host overhead (not
+identifiable from the data); that the probability shift came from different chunk sizes (the chunks were
+identical); and that matching the call shape at the scored token would remove the reference-test failures
+(110 of 1{,}638 shape-matched tokens still fail, because the prompt was loaded differently). Each was
+corrected by Codex's audit or by the next experiment.
+\item[The synthetic results overstated what real prompts would give.] The early $1.3$--$2.25\times$ figures
+were reported as unaudited synthetic numbers, but they did raise expectations that the real-prompt runs on
+the small model did not meet.
+\end{description}
+
+%=====================================================================
+\section{Decision points}
+\label{sec:decisions}
+
+Each item gives the decision, the facts it rests on, the options with cost, and a recommendation. Costs in
+GPU time are estimates from the run times already observed (a 60-answer Qwen3-8B arm takes 7 to 10 minutes
+of engine time plus about as much set-up).
+
+\subsection*{D1. How to state correctness}
+
+\textbf{Context.} Two tests fixed in advance failed for all arms equally (5.6--6.9\% of tokens). The
+held-state experiment explains the failures as call-shape sensitivity shared by normal decoding and found no
+discrepancy attributable to speculation. Earlier I asked you for a margin for a ``noise-calibrated''
+comparison, in which each drafting arm passes if its distance to the reference exceeds normal decoding's by
+no more than some amount (the value floated was a mean excess of $0.002$ and a 95th-percentile excess of
+$0.01$).
+
+\begin{description}
+\item[Option A: no pass/fail margin; report the evidence.] State that the fixed tests failed for all arms
+including the baseline, and report the held-state result with its scope. Cost: none. Trade-off: the poster
+shows a measured property and an honest failure instead of a green tick.
+\item[Option B: noise-calibrated comparison with a margin you choose.] Requires running the canonical
+replay on the full Qwen3-1.7B outputs and on Qwen3-8B for all arms (roughly 3 to 6 GPU-hours) and Codex's
+predeclared analysis (per-problem means, 5{,}000 problem-level bootstrap resamples). Trade-off: the margin
+would be chosen after we have seen that the three failure rates are 5.59\%, 5.76\% and 5.69\%; a reviewer
+can fairly call that post hoc. It also would not change what is true.
+\item[Option C: make the engine path-deterministic] (fixed executor and call shapes, ordered selection) so
+that a strict test could pass. Days of engine work, unknown speed cost, and not possible before 2 December.
+\end{description}
+
+\rec{} Option A. It is the claim the evidence supports, and it costs nothing. If you want B, the margin
+has to come from you before the runs start.
+
+\subsection*{D2. Which speed result leads the poster}
+
+\textbf{Context.} Three kinds of numbers exist: synthetic ceilings (up to $2.25\times$ on 1.7B, $1.51\times$
+on 8B), real-prompt Qwen3-8B ($1.18$--$1.23\times$ combined; $0.87$--$0.89\times$ sparse alone), and
+real-prompt Qwen3-1.7B (all below $1\times$).
+
+\rec{} Lead with the real-prompt Qwen3-8B result, show sparse-alone and the 1.7B result beside it, and
+present the synthetic numbers as the engine's ceiling with the two reasons real prompts fall short (sampling
+cost and lower acceptance). The alternative, leading with $2.25\times$, is a number no user would see.
+
+\subsection*{D3. Run the missing ablation: a 4-bit draft without sparse attention}
+
+\textbf{Context.} The project's thesis is that the combination beats either approximation alone. On
+Qwen3-8B we have measured sparse alone ($0.87$--$0.89\times$) and the combination ($1.18$--$1.23\times$), but
+never 4-bit alone in the engine. Figure~\ref{fig:breakdown}b suggests the gain is almost entirely from the
+4-bit weights. A rough projection: without sparse attention a draft step would cost about $9.6 + 1.2 =
+10.8$~ms, and Phase~1 acceptance for the 4-bit-only draft at $k=4$ was about $4.57$ tokens per round against
+$4.37$ for the combination, giving
+$$
+S \approx \frac{4.57 \times 17.7}{4 \times 10.8 + 21.3 + 2.8} \approx 1.20 .
+$$
+That is indistinguishable from the measured $1.23$ given the assumptions (acceptance taken from a different
+engine and model size, stall time assumed unchanged). So at present we cannot say whether sparse attention
+adds anything on Qwen3-8B at these context lengths.
+
+\textbf{Cost.} The engine currently accepts three draft modes and none is ``4-bit weights, full attention'';
+Codex would have to add one and pass the local checks (my estimate: half a day to a day of Codex time), then
+about 2 GPU-hours for two timing runs at batch 8 and 16.
+
+\rec{} Do it. Without it the central comparison of the project has a missing cell, and the honest
+poster statement would be ``4-bit drafting gives $1.2\times$; whether sparse attention contributes at 8B is
+untested.''
+
+\subsection*{D4. Extend Qwen3-8B to an 8{,}192-token cap}
+
+\textbf{Context.} At the 4{,}096-token cap, 36 to 40 of 60 answers are truncated, so the accuracy numbers say
+little, and contexts stay short (median about 1{,}900 tokens), which is the regime least favourable to
+sparse attention. Figure~\ref{fig:breakdown}a shows on the small model that the sparse gain grows with
+context. By memory arithmetic batch 8 at cap 8{,}192 fits with 5{,}070 cache pages to spare (of 72{,}654);
+batch 16 does not fit.
+
+\textbf{Cost.} About 2 to 3 GPU-hours for three arms, timing mode, two runs. No new code.
+
+\rec{} Do it, after or alongside D3. It is the cheapest experiment that improves both the speed story
+(longer contexts) and the quality story (fewer truncated answers). Risk: the memory margin is thin and the
+run may stop with an out-of-memory error, which would be reported as such.
+
+\subsection*{D5. More engine optimization for the small model}
+
+\textbf{Context.} Qwen3-1.7B is below break-even on real prompts. Codex's plan projects $0.91\times$
+(medium) to $1.01\times$ (optimistic) at batch 8 after several days of work on shared code paths, and the
+first attempt gave a mixed, unexplained result. The same optimizations would also speed up normal decoding,
+which is why the ratio moves so little.
+
+\begin{description}
+\item[Option A: park it] and report that on the small model the sampling arithmetic removes the margin.
+\item[Option B: one cheap check] of whether the 11.8\% slowdown of the first attempt was noise: repeated
+paired runs of the existing code, about 1 GPU-hour, no new engineering.
+\item[Option C: carry out the plan.] Several days, with a best case of parity.
+\end{description}
+
+\rec{} Option A before the poster. Option B only if you want to keep the optimization path open
+afterwards. Option C does not pay for itself: its best case is $1.0\times$.
+
+\subsection*{D6. Strength of the quality claim}
+
+\textbf{Context.} All quality evidence is 30 problems with two seeds. Differences of up to four answers in 60
+are within what two seeds of the same arm show. The poster can say ``no visible difference at this sample
+size'' and nothing stronger.
+
+\textbf{Option.} Run 200 MATH-500 problems on Qwen3-8B for the three arms; about 30 to 40 minutes of engine
+time per arm at batch 8, so roughly 3 GPU-hours with set-up, best combined with the 8{,}192-token cap of D4.
+It would make a large drop (on the order of 10 percentage points) visible; it would still not prove equivalence.
+
+\rec{} Worth doing only if D4 succeeds and time remains; otherwise state the limitation.
+
+\subsection*{D7. Non-reproducibility of the drafting arms}
+
+\textbf{Context.} The same seed gives different text on each run of a drafting arm (0 of 60 identical),
+because upstream's selection kernel returns the selected positions in an unspecified order. In exact
+arithmetic this does not affect the output distribution. Making selection deterministic means replacing the
+kernel's output stage, changes the draft, and has an unmeasured cost.
+
+\rec{} Accept and document it. State on the poster that drafting runs are distributionally, not
+bitwise, reproducible.
+
+\subsection*{D8. Housekeeping that needs your word}
+
+\begin{itemize}
+\item \textbf{Disk.} The held-state runs hold about 220~GB on \code{/lus/eagle}
+(\code{results/P2/path\_*}), classified local-only and regenerable at a cost of a few GPU-hours. They are
+the only way to replay the counterexamples exactly. Recommendation: keep until the poster is final, then
+delete the two 60~GB Qwen3-1.7B broad runs first.
+\item \textbf{Commits.} Codex's code is committed locally; nothing of mine is committed and nothing is
+pushed. \code{final\_project} is not itself a git repository. Tell me if you want this report and the
+figures committed and where.
+\item \textbf{Upstream.} We found four defects in SparseSpec that its authors would want to know about: the
+uninitialized rows after partial batch retirement, the skipped rows at $k=8$ for the 8B head layout, index
+buffers without bounds checks, and the shared build directory race. Reporting them is an outward-facing
+action and waits for your decision.
+\item \textbf{Teammates.} Nothing has been shared with them. The one-page summary for the team would follow
+from D1 and D2.
+\end{itemize}
+
+%=====================================================================
+\section{Proposed next steps}
+
+In the order I would run them if you approve D1--D4 as recommended. None has been started.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}cYYp{2.6cm}@{}}
+\toprule
+ & Step & Settles & Cost\\
+\midrule
+1 & Qwen3-8B, cap 8{,}192, batch 8, three arms, two timing runs (D4) &
+Whether the speedup holds or grows at longer context; accuracy with fewer truncations & 2--3 GPU-h, no new code\\
+2 & Codex adds a 4-bit, full-attention draft mode; two timing runs at cap 4{,}096 (D3) &
+Whether sparse attention contributes on Qwen3-8B, or the gain is all from 4-bit weights & 0.5--1 day Codex, 2 GPU-h\\
+3 & One instrumented run of the best configuration from steps 1--2 &
+That the headline number carries the per-token checks, as the current one does & 1 GPU-h\\
+4 & Poster text and figures from this report, with Codex's scoped correctness paragraph (D1, D2) &
+The deliverable & 1 day, no GPU\\
+5 & Optional: 200-problem accuracy run (D6) & A quality statement with some power & 3 GPU-h\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Steps 1 and 2 are independent and can run in parallel within the three-job limit. With GPU supply as it was
+on 24 November, steps 1 to 3 fit in one day, leaving the weekend for the poster.
+
+\paragraph{State at the time of writing.} No GPU jobs are in flight and no background tasks are running. All
+results cited here are on disk under \code{results/P2/} with their audits under \code{coord/reviews/}. This
+report, its figure script and the figures are in \code{report/phase2\_report/}.
+
+%=====================================================================
+\appendix
+\section{Where each number comes from}
+
+\begin{table}[H]
+\centering\footnotesize
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+Result & Audit file under \code{coord/reviews/} (results root under \code{results/})\\
+\midrule
+Phase 1 summary & \code{results/decision\_memo.md}; \code{recommendation\_codex.md}\\
+Synthetic grid, 53 cells & \code{P2/native\_scaling\_512k\_m70\_audit\_final/scaling\_audit.md}\\
+4-bit kernel microbenchmark & \code{P2\_marlin\_l0\_codex.md}; 8B reference change: \code{P2\_marlin\_v4\_claude.md}\\
+Three-arm synthetic & \code{P2\_aligned\_full\_codex.md}, \code{\_b16}, \code{\_b32}, \code{\_8b\_v4\_b8}, \code{\_8b\_v4\_b16}\\
+1.7B real prompts & \code{P2/aligned\_real\_1p7b/real\_summary.md}; \code{P2\_real\_b8\_speed\_codex.md}; \code{P2\_real\_1p7b\_b16\_cohort\_codex.md}\\
+8B real prompts & \code{P2\_real\_8b\_cap4096\_codex.md}; \code{P2\_real\_8b\_cap4096\_repeats\_codex.md}\\
+Optimization plan and first attempt & \code{P2\_v3\_speed\_plan\_codex.md}; \code{P2\_smokes\_r3\_host\_codex.md}\\
+Matched quality, 30 prompts & \code{P2\_phase1\_matched\_quality\_codex.md}\\
+Hugging Face reference test & \code{coord/inbox/claude/20261124-0435\_...}, \code{20261124-0502\_...}\\
+Same-engine reference test & \code{P2\_gate2\_v1\_1p7b\_smoke\_codex.md}; policy \code{coord/decisions/NATIVE\_FULL\_PREFIX\_TV\_V1.json}\\
+Run-to-run variability & \code{P2\_sparse\_replay\_diagnosis\_codex.md}; \code{P2\_variability\_probes\_codex.md}\\
+Verification versus normal, two prompts & \code{P2\_pillar\_verify\_r3\_codex.md}\\
+Factor experiment & \code{P2\_pillar\_bootstrap\_factors\_codex.md}\\
+Held-state comparison & \code{P2\_path\_conditioned\_1p7b\_codex.md}; \code{P2\_path\_v2\_1p7b\_incomplete\_codex.md}; \code{P2\_path\_v3\_8b\_codex.md}\\
+Poster wording & \code{P2\_held\_state\_poster\_claim\_codex.md}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Terms used in the files}
+
+\begin{description}[style=nextline,leftmargin=1.5em]
+\item[\code{bf16\_full}, \code{NORMAL}] Normal decoding with the original 16-bit (bfloat16) weights.
+\item[\code{bf16\_sparse}, ``Pillar''] Sparse-attention draft with 16-bit weights; SparseSpec's own method.
+\item[\code{w4\_sparse}] Sparse-attention draft with 4-bit GPTQ weights; the combined draft.
+\item[\code{DRAFT}, \code{VERIFY}, \code{STALL}] The three kinds of scheduler iteration in a speculative round.
+\item[{$\mathrm{E}[R]$}] Mean number of tokens a request commits per round, at most $k+1$.
+\item[Gate 1 / HF teacher gate] The reference test against Hugging Face Transformers.
+\item[Gate 2 / \code{NATIVE\_FULL\_PREFIX\_TV\_V1}] The reference test against a canonical replay in the same engine.
+\item[Held-state or path-conditioned diagnostic] The comparison of Section~\ref{sec:held} on frozen live engine state.
+\item[\code{NORMAL(k+1)}, \code{NORMAL1}] Normal decoding of the verification tokens in one call of the same
+shape, and one token per call.
+\item[Timing-only / instrumented] Runs without and with per-token recording and checks.
+\end{description}
+
+\end{document}

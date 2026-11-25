@@ -1,0 +1,16 @@
+{
+ "1.7B emulation\nshort context|q": 0.9495,
+ "1.7B emulation\n2-3k context|q": 0.9571,
+ "1.7B emulation\n12-16k context|q": 0.9574,
+ "8B engine\nreal prompts|q": 0.9707,
+ "1.7B emulation\nshort context|sparse": 0.9699,
+ "1.7B emulation\n2-3k context|sparse": 0.9292,
+ "1.7B emulation\n12-16k context|sparse": 0.9481,
+ "1.7B engine\nreal prompts|sparse": 0.9261,
+ "8B engine\nreal prompts|sparse": 0.9421,
+ "1.7B emulation\nshort context|both": 0.9323,
+ "1.7B emulation\n2-3k context|both": 0.911,
+ "1.7B emulation\n12-16k context|both": 0.9265,
+ "1.7B engine\nreal prompts|both": 0.9063,
+ "8B engine\nreal prompts|both": 0.9332
+}

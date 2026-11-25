@@ -191,7 +191,13 @@ def test_w4_full_rejection_requires_role_sentinel():
 
 def planner():
     spec=importlib.util.spec_from_file_location('benchmark_real_8b_under_test',CODE/'scripts/benchmark_real_8b.py')
-    module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
+    # The script installs the versioned manifest loader on qspec.w4_draft at import; undo it so other tests see the original.
+    from qspec import w4_draft
+    original=w4_draft.load_manifest
+    module=importlib.util.module_from_spec(spec)
+    try:spec.loader.exec_module(module)
+    finally:w4_draft.load_manifest=original
+    return module
 
 
 def test_planner_arms_and_budget_options():

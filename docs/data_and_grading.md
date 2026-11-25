@@ -1,7 +1,7 @@
 # Data, prompts, and grading
 
 Run these commands from `final_project/` with
-`HF_HOME=/lus/eagle/projects/HetRxnEnergy/demiranda/projects/tinyML/final_project/hf_cache`.
+`HF_HOME=<project>/hf_cache`.
 Use `OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2` on the login node. These commands do not load model weights.
 
 Prepare data, tokenizers/configs, and the 0.6B/1.7B safetensors cache from a networked shell:
