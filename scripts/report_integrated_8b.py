@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+from collections import defaultdict
 from pathlib import Path
 
 from compare_overhead_records import compare
@@ -75,6 +76,7 @@ def main():
         '| Cap | Batch | Run | Arm | tok/s | vs base | E[R] | Base step ms | Draft step ms | Verify ms | Bookkeeping ms |',
         '|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|']
     identity = None
+    ratios = defaultdict(list)
     for setting in SETTINGS:
         for cells, current in rows_for(*setting):
             if identity is None:
@@ -82,8 +84,17 @@ def main():
             if current != identity:
                 raise ValueError('Source, workload, target or resource identity differs across runs')
             lines.append('| ' + ' | '.join(cells) + ' |')
-    lines.extend(['', 'Phase times are arithmetic means of the host wall intervals in each arm’s iteration ledger. A dash means the phase does not occur. Prefill/refill contribute to throughput and are excluded from the steady-step columns. In the optimized asynchronous loop the logical bookkeeping phase waits for outstanding VERIFY GPU work. Interpret the four-draft round as 4 × draft + verify + bookkeeping; the bookkeeping column alone does not measure the cost of host bookkeeping.', '',
-        'The W4 full-attention arm uses packed draft weights and native tag-0 full-context attention. It skips sparse selection. Every timing arm completed all 60 scored observations, passed its integration and target-weight checks and used matched charged resources. Cap 8192 was measured once at batch 8. Batch 16 at that cap exceeds the matched KV capacity.', '',
+            ratios[(*setting[:2], cells[3])].append(float(cells[5]))
+    lines.extend(['', '### W4 comparison', ''])
+    for cap, batch in dict.fromkeys(setting[:2] for setting in SETTINGS):
+        labels = []
+        for arm in ('w4_sparse', 'w4_full'):
+            values = ratios[cap, batch, arm]
+            span = (f'{min(values):.3f}–{max(values):.3f}' if len(values) > 1 else f'{values[0]:.3f}')
+            labels.append(f'`{arm}` {span}×')
+        lines.append(f'- At cap {cap} and batch {batch}, the speedups were ' + ' and '.join(labels) + ' versus the matched base.')
+    lines.extend(['', 'Phase times are arithmetic means of the host wall intervals in each arm’s iteration ledger. A dash marks an inapplicable phase. Prefill/refill contribute to throughput and are excluded from the steady-step columns. In the optimized asynchronous loop the logical bookkeeping phase includes time waiting for outstanding VERIFY GPU work. The full steady round takes 4 × draft + verify + bookkeeping.', '',
+        'The W4 full-attention arm uses packed draft weights and native tag-0 full-context attention. It skips sparse selection and the VERIFY score rematerialization that feeds selection. Every timing arm completed all 60 scored observations, passed its integration and target-weight checks and used matched charged resources. Cap 8192 was measured once at batch 8. Batch 16 at that cap exceeds the matched KV capacity.', '',
         '## Fixed-input oracle', '',
         '| Batch | Logit rows | Accepted proposals | Corrections | Bonuses | Request-rounds |',
         '|---:|---:|---:|---:|---:|---:|'])
@@ -113,8 +124,8 @@ def main():
             replay = compare(source, dest)
             lines.append(f'| {batch} | {reference} | {candidate} | {replay["identical_completions"]} | {replay["identical_round_ledgers"]} |')
     lines.extend(['',
-        'Source: merge commit `1565629` on `astra/overhead`. Inputs: `results/P3_astra/integrated_<cap>_b<batch>_r<run>/`, including plan, result, rounds and iteration ledgers. Rebuild with `python3 code_astra/scripts/report_integrated_8b.py` from `final_project`.', '',
-        'The comma-list option was `--arms bf16_full,bf16_sparse,w4_sparse,w4_full`; omitting it selects the original three. Timing runs used `--stage-rows --parallel-cdf --fold-stall --timing-only`, budget fraction 0.05 and minimum 128. Repeat numbers identify separate executions with the same canonical arm order. Each completed arm is a checkpoint; an allocation resume can use a different physical A100.'])
+        'The runs used merge commit `1565629` on `astra/overhead`. Each `results/P3_astra/integrated_<cap>_b<batch>_r<run>/` directory contains its plan, result, rounds and iteration ledgers. Rebuild with `python3 code_astra/scripts/report_integrated_8b.py` from `final_project`.', '',
+        'The comma-list option was `--arms bf16_full,bf16_sparse,w4_sparse,w4_full`. Omitting it selects the original three. Timing runs used `--stage-rows --parallel-cdf --fold-stall --timing-only`, budget fraction 0.05 and minimum 128. Repeat numbers identify separate executions with the same canonical arm order. Each completed arm is a checkpoint. An allocation resume can use a different physical A100.'])
     (ROOT/'integrated_report.md').write_text('\n'.join(lines) + '\n')
 
 
