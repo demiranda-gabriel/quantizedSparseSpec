@@ -7,6 +7,7 @@ from pathlib import Path
 from statistics import mean
 
 from summarize_astra_trials import RESULTS, phase_ms
+from p4_timing_sources import load, real_source, grid_source
 
 ROOT = RESULTS / 'P4_astra'
 ARMS = ('bf16_full', 'bf16_sparse', 'w4_sparse', 'w4_full')
@@ -60,6 +61,7 @@ def save(name, data, lines):
 def real():
     workload = RESULTS/'P2/real_workload_1p7b/workload.json'
     workload_hash = hashlib.sha256(workload.read_bytes()).hexdigest()
+    state=load()
     rows, audits = [], []
     lines = ['# Qwen3-1.7B on 60 real requests', '',
              'Each repeat uses the same 60 scored observations, temperature 0.6, k=8 and an answer cap of 16,384. All-slot throughput includes filler requests. Scored throughput uses the scored tokens over the same wall interval. Each speedup uses the BF16 full arm in its own batch and repeat.', '',
@@ -68,15 +70,18 @@ def real():
     for batch in (8,16):
         identity=None
         for repeat in (1,2):
-            root = ROOT/f'real_b{batch}_r{repeat}'
-            plan=plan_at(root,'real_summary.json')
-            c=plan['config']
-            check(c['model']==MODELS['1p7b'][0] and c['k']==8 and c['sampling']['max_new_tokens']==16384
-                  and c['timing_only'] and c['diagnostic_cap'] is None and not c['profile_components']
-                  and not c['cuda_launch_blocking'] and tuple(c['arms'])==ARMS and c['workload_sha256']==workload_hash
-                  and plan['overhead']==dict(stage_rows=True, parallel_cdf=True, fold_stall=True),root)
+            cohort=f'real_b{batch}_r{repeat}'
             for arm in ARMS:
                 name=f'b{batch}_{arm}'
+                root=real_source(state,cohort,name)
+                check(root is not None,cohort+'/'+name)
+                plan=plan_at(root,None)
+                c=plan['config']
+                check(c['model']==MODELS['1p7b'][0] and c['k']==8 and c['sampling']['max_new_tokens']==16384
+                      and c['timing_only'] and c['diagnostic_cap'] is None and not c['profile_components']
+                      and not c['cuda_launch_blocking'] and arm in [u['arm'] for u in plan['units']]
+                      and c['workload_sha256']==workload_hash and c['budget']==.05 and c['min_budget']==128
+                      and plan['overhead']==dict(stage_rows=True, parallel_cdf=True, fold_stall=True),root)
                 r=result_at(root,plan,name)
                 check(r['status']=='measured' and r['capacity_check']['sufficient']
                       and r['completed_scored']==60 and r['accuracy']['total']==60 and r['accuracy']['cap']==16384
@@ -100,7 +105,7 @@ def real():
                 check(all(phases[p]>0 for p in keys),root/name)
                 row=dict(model=c['model'],batch=batch,repeat=repeat,arm=arm,all_tps=all_rate,all_ratio=all_rate/base_all,
                          scored_tps=scored_rate,scored_ratio=scored_rate/base_scored,E_R=r['E_R'],phase_ms=phases,
-                         accuracy=r['accuracy'],source=name,fingerprint=plan['fingerprint'])
+                         accuracy=r['accuracy'],source=str((root/name).relative_to(ROOT)),fingerprint=plan['fingerprint'])
                 rows.append(row)
                 lines.append(table_row([batch,repeat,arm,all_rate,row['all_ratio'],scored_rate,row['scored_ratio'],
                                         r['E_R'],*(phases.get(p) for p in ('normal','draft','verify','stall')),
@@ -128,10 +133,18 @@ def real():
             group=[x for x in rows if x['arm']==arm and x['batch']==batch]
             spans=[f"{min(x[k] for x in group):.3f}–{max(x[k] for x in group):.3f}" for k in ('all_ratio','scored_ratio')]
             lines.append(table_row([batch,arm,*spans]))
+    lines+=['','## Worker-loss exclusions','',
+            'The worker loss at 01:07:39 UTC on November 26 interrupted the real runs. The table retains eight arms completed before that loss and uses fresh runs after the original controllers drained for the other eight. Each JSON row records its source directory.','',
+            '| Batch | Repeat | Arms retained before the loss | Arms measured after recovery |','|---:|---:|---|---|']
+    for b in (8,16):
+        for rep in (1,2):
+            group=[r for r in rows if r['batch']==b and r['repeat']==rep]
+            lines.append(table_row([b,rep,*[', '.join(r['arm'] for r in group if (r['source'] in state['legacy'])==old) or '—' for old in (True,False)]]))
     save('real_1p7b_report',dict(workload_sha256=workload_hash,rows=rows,oracles=audits),lines)
 
 
 def grid():
+    state=load()
     rows=[]
     lines=['# SparseSpec synthetic step speedups','',
            'Each speedup divides the mean CUDA-event time for a BF16 full target forward by the mean draft forward time in the same model, batch and initial context. Synthetic prompts share seeds and the full active batch stays resident. Each window follows 16 warmup output slots and ends when the fastest request adds at least 64 slots. These ratios describe model forwards only.', '',
@@ -140,7 +153,9 @@ def grid():
     measured=0
     for tag,(model,k,batches,contexts) in MODELS.items():
         for batch in batches:
-            root=ROOT/f'grid_{tag}_b{batch}'
+            cohort=f'grid_{tag}_b{batch}'
+            root=grid_source(state,cohort)
+            check(root is not None,cohort)
             plan=plan_at(root,'aligned_summary.json')
             c=plan['config']
             check(c['model']==model and c['batch']==batch and c['k']==k and c['warmup_tokens']==16
@@ -180,13 +195,14 @@ def grid():
                     ratios.append(ratio)
                     rows.append(dict(model=model,batch=batch,context=context,k=k,arm=arm,status=status,
                                      base_ms=base_ms,draft_ms=ms if arm!='bf16_full' else None,ratio=ratio,
-                                     events=events,capacity=p,plan=plan['fingerprint']))
+                                     events=events,capacity=p,source=str(root.relative_to(ROOT)),plan=plan['fingerprint']))
                 measured+=all(s=='measured' for s in statuses)
                 reason='measured' if all(s=='measured' for s in statuses) else (
                     f"{', '.join(dict.fromkeys(statuses))}, {p['required_tokens']} slots required, pool {p['estimated_native_capacity']}")
                 lines.append(table_row([model,batch,context,base_ms,*ratios[1:],reason]))
     lines.insert(2,f'All four arms ran at {measured} of 39 requested geometries. The table gives the resource check for the remaining geometries.\n')
     lines+=['','The KV pool charges identical target weights, packed draft weights and reserve bytes to all four arms within a batch, including the BF16 controls. Each measured unit passed its local role, graph and cache checks. The standalone packed-weight and native-kernel gates retain their original tolerances. The accompanying JSON includes individual event counts, preflight capacity in tokens and per-arm device means.']
+    lines+=['','The initial batch-8 grid attempt overlapped the worker-loss interval. All grid timings in this report come from fresh runs after the original controllers drained.']
     save('step_grid_report',dict(cells=39,fully_measured_cells=measured,rows=rows),lines)
 
 
