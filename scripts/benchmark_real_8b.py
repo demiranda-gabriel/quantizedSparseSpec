@@ -1,4 +1,4 @@
-"""Version-aware 8B real AIME/MATH timing and instrumented diagnosis; completed arms are resumable units."""
+"""Version-aware Qwen3 real AIME/MATH timing and instrumented diagnosis; resume by arm."""
 from __future__ import annotations
 import argparse
 import fcntl
@@ -50,6 +50,7 @@ def make_plan(a,out):
     if fp({k:v for k,v in workload.items() if k!='fingerprint'})!=workload['fingerprint']:raise ValueError('Corrupt real workload')
     if workload['sampling']!=SAMPLING:raise ValueError('Real workload differs from project sampling')
     model=workload['model'];revision=manifest_revision(model)
+    if getattr(a,'model',model)!=model:raise ValueError('Selected model and workload differ')
     cache=PROJECT/'hf_cache/hub'/('models--'+model.replace('/','--'))
     if workload['model_revision']!=revision or (cache/'refs/main').read_text().strip()!=revision:raise ValueError('Real model revision differs')
     config=json.loads((cache/'snapshots'/revision/'config.json').read_text())
@@ -147,10 +148,11 @@ def stop(proc):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--workload',type=Path,default=PROJECT/'results/P2/real_workload_8b/workload.json')
-    p.add_argument('--manifest',type=Path,default=PROJECT/'results/P2/marlin_gate_8b_fp32_v4/marlin_manifest.json')
-    p.add_argument('--native-gate',type=Path,default=PROJECT/'results/P2/native_scaling_small_8b_m70_p28/capacity_kernel_gate/result.json')
-    p.add_argument('--batches',default='8,16');p.add_argument('--k',type=int,default=4)
+    p.add_argument('--model',choices=('Qwen/Qwen3-1.7B','Qwen/Qwen3-8B'),default='Qwen/Qwen3-8B')
+    p.add_argument('--workload',type=Path)
+    p.add_argument('--manifest',type=Path)
+    p.add_argument('--native-gate',type=Path)
+    p.add_argument('--batches',default='8,16');p.add_argument('--k',type=int)
     p.add_argument('--arms',default=','.join(DEFAULT_ARMS),help='Comma list from '+','.join(ARMS)+'; w4_full = W4 draft weights with full-context draft attention')
     p.add_argument('--budget-ratio',type=float,default=.05,help='Sparse-arm attention budget fraction (native budget_ratio); recorded as config.budget')
     p.add_argument('--min-budget',type=int,default=128,help='Sparse-arm minimum token budget (native num_min_budget); recorded as config.min_budget')
@@ -163,7 +165,14 @@ def main():
     p.add_argument('--launch-blocking',action='store_true',help='Diagnostic CUDA_LAUNCH_BLOCKING=1; saved in plan, unsuitable for throughput claims')
     p.add_argument('--timing-only',action='store_true',help='Disable expensive validation only; require seeded instrumented replay parity before timing use')
     p.add_argument('--profile-components',action='store_true',help='Diagnostic inclusive CPU/CUDA spans; unsuitable for poster throughput')
-    p.add_argument('--out',type=Path,default=PROJECT/'results/P2/real_8b_v4');a=p.parse_args()
+    p.add_argument('--out',type=Path);a=p.parse_args()
+    small=a.model=='Qwen/Qwen3-1.7B'
+    proofs=PROJECT/'results/P2'
+    a.workload=a.workload or proofs/('real_workload_1p7b' if small else 'real_workload_8b')/'workload.json'
+    a.manifest=a.manifest or proofs/('marlin_gate' if small else 'marlin_gate_8b_fp32_v4')/'marlin_manifest.json'
+    a.native_gate=a.native_gate or proofs/('native_scaling_small' if small else 'native_scaling_small_8b_m70_p28')/'capacity_kernel_gate/result.json'
+    if a.k is None:a.k=8 if small else 4
+    a.out=a.out or proofs/('real_1p7b_optimized' if small else 'real_8b_v4')
     if not 300<=a.max_seconds<=2800:p.error('max-seconds300..2800')
     out=a.out.resolve();out.mkdir(parents=True,exist_ok=True);started=time.monotonic()
     with (out/'.real.lock').open('a') as lock:
