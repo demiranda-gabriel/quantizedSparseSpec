@@ -37,10 +37,13 @@ slots (3% scored-only) at batch 8 with 4,096-token answers and by 6–8% in the 
 Qwen3-1.7B (k = 8, answers up to 16,384 tokens, sparse at 5%, optimized loop, two runs per batch
 size) is at break-even: 4-bit + sparse gives 1.01–1.02× at batch 8 and 1.11–1.16× at batch 16 over
 all slots, but 0.91× and 0.92–1.08× scored-only; sparse alone 0.92–0.93× and 1.07×; 4-bit alone
-0.80–0.84×. The Qwen3-1.7B runner (`--model Qwen/Qwen3-1.7B`) and the step-grid runner are on the
-development branch and will be merged in a following commit; their result summaries are already in
-`results_summary/p4_20261126/`. The 20% combination has timing data and one recorded run; its
-per-token audit is in progress, so its headline is a claim about speed only.
+0.80–0.84×. The Qwen3-1.7B runner is `scripts/benchmark_real_8b.py --model Qwen/Qwen3-1.7B`, the step-grid
+runner is `scripts/benchmark_aligned_w4_v4.py`, and `scripts/report_p4.py` / `scripts/report_p4_audit.py`
+build the summaries in `results_summary/p4_20261126/`. A sampled audit on the optimized loop (32
+verification steps per configuration, including the 20% combination) found verification probabilities
+bitwise equal to an ordinary decoding call of the same shape on the same cached state, and different
+from one-position calls in 11–12% of rows, as in the earlier audits; the two independent reference
+tests remain failed (see the correctness section of the collaborator report).
 Batch 16 with 8,192-token answers does not fit the 40 GB card's
 reserved KV-cache pool.
 

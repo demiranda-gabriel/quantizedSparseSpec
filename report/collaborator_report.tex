@@ -75,9 +75,8 @@ interval. On Qwen3-8B the two runs of a setting agree to about 1\%; on Qwen3-1.7
 The numbers come from one workload (30 math problems, two seeds) and one GPU type. The accept/reject rule
 guarantees an unchanged output distribution only if the verification pass supplies the base model's true
 probabilities. Our engine checks support that under specific conditions, and comparisons against
-independent references did \emph{not} pass, for the base model either (Section~\ref{sec:correct}). Those
-checks cover 4-bit weights alone and the combination at 5\%; for the 20\% combination of the headline the
-corresponding check is still running.
+independent references did \emph{not} pass, for the base model either (Section~\ref{sec:correct}). The
+engine checks cover all three configurations of the headline table, including the 20\% combination.
 
 %---------------------------------------------------------------------
 \section{Background}
@@ -470,13 +469,16 @@ token for token, whereas the base model and the 4-bit-only variant are.
 In short: we found no error in the speculative logic, and we cannot certify that any mode of this engine,
 speculative or not, samples from exactly the distribution of a reference implementation.
 
-\paragraph{Scope: what has per-token records.}
-On Qwen3-8B, runs with per-token records are finished for 4-bit weights alone and for the combination at
-5\%, at both answer limits. For the 20\% combination of the headline one recorded run is finished (batch 8, 4{,}096
-tokens). An audit on these records, in progress and not reported here, compares the
-probabilities used in verification with those of ordinary decoding steps on the same cached state. It
-cannot by itself establish agreement with an independently generated base-model answer. Until it is done,
-the headline for the 20\% combination is a claim about speed only.
+\paragraph{Audit on the optimized loop.}
+An audit of sampled verification steps on the optimized loop (Qwen3-8B, batch 8, answers up to 4{,}096
+tokens, 32 verification steps and 1{,}280 probability rows per configuration) gave the same picture for
+the 20\% combination, 4-bit alone and the 5\% combination as the earlier audits: all 1{,}280 rows equal,
+bit for bit, an ordinary decoding call that scores the same five positions together on the same cached
+state, while 10.9--11.7\% of rows differ from calls that score one position at a time (mean total variation
+0.005--0.006 over all rows, largest observed 0.20). Rows within a step are correlated, and the sample
+does not establish agreement with an independently generated base-model answer or with an external
+reference. The headline for the 20\% combination therefore has the same standing as the other
+results: a speedup of the engine's own decoding, with the two reference tests still failed.
 
 \paragraph{Answer accuracy.}
 With answers up to 8{,}192 tokens on Qwen3-8B, 37, 37, 35 and 34 of 60 answers were correct for the base
@@ -516,8 +518,7 @@ for a reason we have not investigated.
 \end{itemize}
 
 \paragraph{Next steps.}
-In progress: the per-token audit
-(Section~\ref{sec:correct}), which we wait for before making any claim beyond speed. Candidates after that, each a few GPU-hours: 20\% on
+Candidates, each a few GPU-hours: 20\% on
 Qwen3-1.7B; Qwen3-8B end to end at batch 4 with answers up to 16{,}384 tokens, to see whether the lead of
 the combination keeps widening with the cache; and one short $k=8$ run of 4-bit alone.
 

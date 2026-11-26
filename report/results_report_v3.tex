@@ -287,10 +287,14 @@ interrupted both sets of runs; every arm that was in flight was discarded and re
 Qwen3-1.7B table eight arms come from before the failure and eight from after, each compared with a base
 run of its own batch and repeat. On correctness nothing changed since the long report
 (\texttt{phase2\_report.pdf}, Section~7): both independent reference tests failed on all three models
-tested there, including the base model. Runs with per-token records are finished for 4-bit alone and for the combination at
-5\% at both answer limits; for the 20\% combination of the headline one recorded run is finished (batch 8, 4{,}096 tokens). The audit planned on these records compares the probabilities used in verification with those
-of ordinary decoding steps on the same cached state. It is queued and not reported here, and it cannot
-by itself establish agreement with an independently generated base-model answer.
+tested there, including the base model. An audit of sampled verification steps on the optimized loop (Qwen3-8B, batch 8, answers up to 4{,}096
+tokens, 32 verification steps and 1{,}280 probability rows per configuration) gave the same picture for
+the 20\% combination, 4-bit alone and the 5\% combination as the earlier audits: all 1{,}280 rows equal,
+bit for bit, an ordinary decoding call that scores the same five positions together on the same cached
+state, while 10.9--11.7\% of rows differ from calls that score one position at a time (mean total variation
+0.005--0.006 over all rows, largest observed 0.20). Rows within a step are correlated, and the sample
+does not establish agreement with an independently generated base-model answer or with an external
+reference.
 
 %---------------------------------------------------------------------
 \section{Decision points and next steps}
@@ -310,15 +314,15 @@ none\\[3pt]
 20\% beat 5\% in all three settings on the optimized engine (two runs each, $+1$ to $+3\%$). &
 Adopt 20\% as the default for Qwen3-8B. Not tested on Qwen3-1.7B. & 1--2 GPU-hours for 1.7B\\[3pt]
 3. Per-token audit &
-Per-token records exist for 4-bit alone and for the 5\% combination; the 20\% combination has one recorded run. Codex runs the comparison of verification against ordinary decoding on the same cached state. &
-Wait for it before making any claim beyond speed. & about 3 GPU-hours, in progress\\[3pt]
+Done for the 20\% combination, 4-bit alone and the 5\% combination: verification equals ordinary decoding with the same call shape, and differs from one-position calls in 11--12\% of rows, as before. The two reference tests remain failed. &
+Describe the result as a speedup of the engine's own decoding, not as proven equivalence to an external reference. & done\\[3pt]
 4. Push to longer context &
 The step grid shows the gap between the combination and 4-bit alone widening with the cache
 ($2.1$ against $2.0\times$ at batch 4 with 1{,}024 tokens; $2.8$ against $1.5\times$ at batch 4 with 16{,}384 or batch 8 with 8{,}192). &
 Optional: an end-to-end run at batch 4 with answers up to 16{,}384 tokens; the step grid shows it fits. & 3--4 GPU-hours\\[3pt]
 5. Merge the code &
-The Qwen3-1.7B port and the grid runner are on Codex's branch, not yet in the main branch or on GitHub. &
-Merge after the audit code is done, then push. & 1--2 hours\\[3pt]
+The Qwen3-1.7B port, the grid runner and the audit code are merged into the main branch. &
+None. & done\\[3pt]
 6. Ideas not pursued &
 Weights below 4 bits: the GPU kernel we use supports only 4 and 8 bits. Longer rounds ($k=8$): not
 measured. For 4-bit alone at batch 16 ($1.17\times$ now) the formula gives about $1.14\times$ if verification cost
@@ -329,7 +333,7 @@ Low priority. One short $k=8$ run of 4-bit alone would settle it. & 1--2 GPU-hou
 \end{tabularx}
 \end{table}
 
-\noindent\textbf{State.} All timing runs in this report are finished. The per-token audit is running under Codex. Costs in the
+\noindent\textbf{State.} All timing runs in this report are finished. No GPU jobs are in flight. Costs in the
 table are planning estimates. The poster text is on hold as requested.
 
 \end{document}

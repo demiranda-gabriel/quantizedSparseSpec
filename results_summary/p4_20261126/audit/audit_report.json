@@ -1,0 +1,141 @@
+{
+  "rows": [
+    {
+      "cap": 4096,
+      "arm": "w4_sparse",
+      "sparse_budget": 0.2,
+      "batch": 8,
+      "k": 4,
+      "steps": 32,
+      "counts_by_stratum": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "observed_prefix_range": [
+        71,
+        2586
+      ],
+      "observations": 8,
+      "phases": [
+        0
+      ],
+      "stored_bytes": 959510919,
+      "comparisons": {
+        "normal_matched": {
+          "rows": 1280,
+          "matches": 1280,
+          "differing": 0,
+          "differing_fraction": 0.0,
+          "tv_mean": 0.0,
+          "tv_max": 0.0
+        },
+        "normal_single": {
+          "rows": 1280,
+          "matches": 1132,
+          "differing": 148,
+          "differing_fraction": 0.115625,
+          "tv_mean": 0.005789258066943148,
+          "tv_max": 0.17461425065994263
+        }
+      },
+      "source": "results/P4/instr20_4096_b8_r1",
+      "source_plan": "07104963f1f66036324964fe8aa7de1df2f0cfaeb1553334d6cd60de512ace63",
+      "audit_plan": "1a89889d5c726a9ac045a1cc78a38b96d50069ba241cb020b7b9fe390971c5ba",
+      "label": "W4 sparse 20%"
+    },
+    {
+      "cap": 4096,
+      "arm": "w4_full",
+      "sparse_budget": null,
+      "batch": 8,
+      "k": 4,
+      "steps": 32,
+      "counts_by_stratum": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "observed_prefix_range": [
+        71,
+        2660
+      ],
+      "observations": 8,
+      "phases": [
+        0
+      ],
+      "stored_bytes": 959969298,
+      "comparisons": {
+        "normal_matched": {
+          "rows": 1280,
+          "matches": 1280,
+          "differing": 0,
+          "differing_fraction": 0.0,
+          "tv_mean": 0.0,
+          "tv_max": 0.0
+        },
+        "normal_single": {
+          "rows": 1280,
+          "matches": 1141,
+          "differing": 139,
+          "differing_fraction": 0.10859375,
+          "tv_mean": 0.004599657311337069,
+          "tv_max": 0.11045141145586967
+        }
+      },
+      "source": "results/P4/instr_4096_b8_r1",
+      "source_plan": "6ea985244de2703809e7af7ce1db43eb4aa5b7970bfb93b4a9d95897e61fb3bb",
+      "audit_plan": "c722e76020cf2545ab372c7502b90b02caf9cc2fa808a9b2152f243dfc0fcf84",
+      "label": "W4 full"
+    },
+    {
+      "cap": 4096,
+      "arm": "w4_sparse",
+      "sparse_budget": 0.05,
+      "batch": 8,
+      "k": 4,
+      "steps": 32,
+      "counts_by_stratum": [
+        8,
+        8,
+        8,
+        8
+      ],
+      "observed_prefix_range": [
+        71,
+        2708
+      ],
+      "observations": 8,
+      "phases": [
+        0
+      ],
+      "stored_bytes": 959920484,
+      "comparisons": {
+        "normal_matched": {
+          "rows": 1280,
+          "matches": 1280,
+          "differing": 0,
+          "differing_fraction": 0.0,
+          "tv_mean": 0.0,
+          "tv_max": 0.0
+        },
+        "normal_single": {
+          "rows": 1280,
+          "matches": 1130,
+          "differing": 150,
+          "differing_fraction": 0.1171875,
+          "tv_mean": 0.005387364985654131,
+          "tv_max": 0.19705981016159058
+        }
+      },
+      "source": "results/P4/instr_4096_b8_r1",
+      "source_plan": "6ea985244de2703809e7af7ce1db43eb4aa5b7970bfb93b4a9d95897e61fb3bb",
+      "audit_plan": "9dd3f844d7025b807ee8bae0069bb6cedcc326f0916a482aac89ffbe43a09e73",
+      "label": "W4 sparse 5%"
+    }
+  ],
+  "scope": "These comparisons describe target execution on sampled live VERIFY-built states. Rows within a step are correlated. The sample does not certify trajectory replay, a rebuilt NORMAL-only cache, Hugging Face equivalence or end-to-end generation exactness.",
+  "optional_5pct_omission": null
+}

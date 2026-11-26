@@ -1,4 +1,11 @@
-from scripts.benchmark_aligned_w4_v4 import grid_units
+from qspec import w4_draft
+
+# The script installs the versioned manifest loader on qspec.w4_draft at import; undo it so other tests see the original.
+_original_load_manifest = w4_draft.load_manifest
+try:
+    from scripts.benchmark_aligned_w4_v4 import grid_units
+finally:
+    w4_draft.load_manifest = _original_load_manifest
 from qspec.full_draft_cache import DRAFT_ATTENTION
 
 
