@@ -1,4 +1,4 @@
-"""P2.9 version-aware v4 matched synthetic8B integration, gated and resumable."""
+"""Run matched synthetic SparseSpec timings with validated Marlin weights."""
 from __future__ import annotations
 import argparse
 import fcntl
@@ -24,6 +24,22 @@ from qspec.w4_manifest_versions import install_versioned_loader
 from qspec import w4_draft
 install_versioned_loader(w4_draft)
 from qspec.w4_runplan import budget_for,matched_units,native_gate
+from qspec.full_draft_cache import DRAFT_ATTENTION
+
+SOURCE=Path(__file__).resolve().parents[1]
+
+
+def grid_units(batch,contexts,k):
+    if batch not in (4,8,16,32,64) or not contexts or min(contexts)<256 or len(set(contexts))!=len(contexts):
+        raise ValueError('Invalid four-arm grid geometry')
+    units=[]
+    for context in sorted(contexts):
+        for arm in ('bf16_full','bf16_sparse','w4_sparse','w4_full'):
+            item=dict(name=f'b{batch}_L{context}_{arm}',batch=batch,context=context,k=k,seed=20261123+context+batch,
+                      arm=arm,mode='full' if arm=='bf16_full' else 'pillar',scheduler='naive')
+            if arm=='w4_full':item['draft_attention']=DRAFT_ATTENTION
+            units.append(item)
+    return units
 
 
 def make_plan(a,out):
@@ -34,17 +50,20 @@ def make_plan(a,out):
     score_tile_guard(shape,[a.k])
     budget=budget_for(a.manifest.resolve(),shape,a.batch,a.k,int(a.reserve_gib*1024**3))
     proof_config=json.loads((a.manifest.resolve().parent/'plan.json').read_text())['config']
-    if proof_config.get('proof_version')!=4 or proof_config.get('model')!=a.model or proof_config.get('target_model_revision')!=revision:
-        raise ValueError('V4 integration requires a matching version4 model/revision proof')
+    if proof_config.get('model')!=a.model or proof_config.get('target_model_revision')!=revision:
+        raise ValueError('Marlin proof model or revision differs')
+    if a.model=='Qwen/Qwen3-8B' and proof_config.get('proof_version')!=4:
+        raise ValueError('8B integration requires a version4 proof')
     gate=native_gate(a.native_gate,shape,a.k,PROJECT)
     if not 0<a.mem_fraction<1 or not 16<=a.decode_tokens<=512 or not 1<=a.warmup_tokens<=128:raise ValueError('Invalid window/fraction')
-    contexts=list(map(int,a.contexts.split(',')));units=matched_units(a.batch,contexts,a.k)
+    contexts=list(map(int,a.contexts.split(',')))
+    units=grid_units(a.batch,contexts,a.k) if a.four_arms else matched_units(a.batch,contexts,a.k)
     if max(contexts)+a.decode_tokens+a.warmup_tokens+2*(a.k+1)+32>shape['max_position_embeddings']:raise ValueError('Context exceeds model limit')
     overlay,info=materialize_overlay(PROJECT,out)
     manifest_root=a.manifest.resolve().parent
     proof_paths=[a.manifest.resolve(),manifest_root/'plan.json',manifest_root/'summary.json',*[p.parent/'result.json' for p in budget.manifest.layer_paths]]
     cfg=dict(model=a.model,model_revision=revision,shape=shape,batch=a.batch,k=a.k,mem_fraction=a.mem_fraction,
-             nominal_model_bytes=budget.reserved_model_bytes,kv_policy='Identical conservative target+packed+reserve charge for all3 arms',
+             nominal_model_bytes=budget.reserved_model_bytes,kv_policy='Identical conservative target+packed+reserve charge for all arms',
              reserve_bytes=budget.reserve_bytes,decode_tokens=a.decode_tokens,warmup_tokens=a.warmup_tokens,
              prefill_query_cap=256,top_k=20,top_p=.95,temperature=0.,budget=.05,min_budget=128,
              draft_capacity=512*1024,verify_capacity=512*1024,source_revisions=source_revisions(PROJECT/'code/third_party'),
@@ -59,7 +78,8 @@ def make_plan(a,out):
            'qspec/generation.py','qspec/sparsespec_build.py','qspec/sparsespec_check.py','qspec/spec.py',
            'third_party_patches/sparsespec_aligned_w4_impl.patch']
     names += [str(p.relative_to(PROJECT/'code')) for p in sorted((PROJECT/'code/third_party/SparseSpec/serve').rglob('*.py'))]
-    plan=dict(config=cfg,units=units,source_hashes={name:fingerprint((PROJECT/'code'/name).read_text()) for name in names},
+    names.append('qspec/full_draft_cache.py')
+    plan=dict(config=cfg,units=units,source_hashes={name:fingerprint(((PROJECT/'code' if name.startswith('third_party/') else SOURCE)/name).read_text()) for name in names},
               scope='Aligned TP1 synthetic timing after full Marlin/native-kernel/local integration gates; no model exactness or end-to-end speed claim before audit.')
     plan['fingerprint']=fingerprint(plan);return plan
 
@@ -119,19 +139,22 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--manifest',type=Path)
     p.add_argument('--native-gate',type=Path)
-    p.add_argument('--model',default='Qwen/Qwen3-8B');p.add_argument('--batch',type=int,default=8)
+    p.add_argument('--model',choices=('Qwen/Qwen3-1.7B','Qwen/Qwen3-8B'),default='Qwen/Qwen3-8B');p.add_argument('--batch',type=int,default=8)
+    p.add_argument('--four-arms',action='store_true',help='Measure the regular grid including W4 full-context draft attention')
     p.add_argument('--contexts',default='2048,4096');p.add_argument('--k',type=int,help='default8 for1.7B,4 for8B')
     p.add_argument('--mem-fraction',type=float,default=.85);p.add_argument('--reserve-gib',type=float)
     p.add_argument('--decode-tokens',type=int,default=256);p.add_argument('--warmup-tokens',type=int,default=32)
     p.add_argument('--max-seconds',type=int,default=2700);p.add_argument('--out',type=Path)
     p.add_argument('--unit');p.add_argument('--dry-run',action='store_true');p.add_argument('--describe',action='store_true');a=p.parse_args()
     a.k=a.k if a.k is not None else (4 if a.model=='Qwen/Qwen3-8B' else 8)
+    small=a.model=='Qwen/Qwen3-1.7B'
+    if a.out is None and (a.four_arms or small):p.error('Specify --out for a new grid')
     a.out=a.out or PROJECT/'results/P2/aligned_w4_8b_v4'
-    a.manifest=a.manifest or PROJECT/'results/P2/marlin_gate_8b_fp32_v4/marlin_manifest.json'
-    a.native_gate=a.native_gate or PROJECT/'results/P2/native_scaling_small_8b_m70_p28/capacity_kernel_gate/result.json'
+    a.manifest=a.manifest or PROJECT/'results/P2'/('marlin_gate' if small else 'marlin_gate_8b_fp32_v4')/'marlin_manifest.json'
+    a.native_gate=a.native_gate or PROJECT/'results/P2'/('native_scaling_small' if small else 'native_scaling_small_8b_m70_p28')/'capacity_kernel_gate/result.json'
     a.reserve_gib=a.reserve_gib if a.reserve_gib is not None else (5. if a.model=='Qwen/Qwen3-8B' else 4.)
     if a.describe:
-        print(json.dumps(dict(model=a.model,k=a.k,out=str(a.out),reserve_gib=a.reserve_gib,arms=['bf16_full','bf16_sparse','w4_sparse'],batch=a.batch,contexts=a.contexts,
+        print(json.dumps(dict(model=a.model,k=a.k,out=str(a.out),reserve_gib=a.reserve_gib,arms=['bf16_full','bf16_sparse','w4_sparse']+(['w4_full'] if a.four_arms else []),batch=a.batch,contexts=a.contexts,
             required_full_marlin_gate=str(a.manifest),required_native_kernel_gate=str(a.native_gate),
             state='description only; no GPU gate bypass, source/model loading or benchmark')));return
     if not 300<=a.max_seconds<=2800:p.error('max-seconds300..2800')
@@ -145,7 +168,7 @@ def main():
         atomic_json(path,plan);state=report(out,plan)
         if a.dry_run:print(json.dumps(dict(state='dry_run_gates_valid',units=len(plan['units']),fingerprint=plan['fingerprint'])));return
         assert_compute_node();env=build_environment(PROJECT,PROJECT/'build_cache/sparsespec/native')
-        env['PYTHONPATH']=os.pathsep.join([plan['config']['overlay_path'],env['PYTHONPATH']])
+        env['PYTHONPATH']=os.pathsep.join([plan['config']['overlay_path'],str(SOURCE),env['PYTHONPATH']])
         env.update(LOCAL_RANK='0',LOCAL_WORLD_SIZE='1',PYTHONOPTIMIZE='0',VLLM_MARLIN_USE_ATOMIC_ADD='0');env.pop('VLLM_MARLIN_INPUT_DTYPE',None)
         def interrupt(*ignored):raise KeyboardInterrupt()
         signal.signal(signal.SIGTERM,interrupt);signal.signal(signal.SIGINT,interrupt)
@@ -156,7 +179,7 @@ def main():
             remaining=a.max_seconds-(time.monotonic()-started)-15
             if remaining<300:atomic_json(out/'PAUSED.json',dict(next_unit=unit['name'],reason='keep five-minute setup window'));return
             with (target/'worker.log').open('a') as log:
-                proc=subprocess.Popen([str(PROJECT/'code/envs/sparsespec/.venv/bin/python'),str(PROJECT/'code/scripts/aligned_w4_worker_v4.py'),
+                proc=subprocess.Popen([str(PROJECT/'code/envs/sparsespec/.venv/bin/python'),str(SOURCE/'scripts/aligned_w4_worker_v4.py'),
                     '--plan',str(path),'--unit',unit['name'],'--out',str(target)],env=env,cwd=PROJECT,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
                 try:code=proc.wait(timeout=remaining)
                 except (subprocess.TimeoutExpired,KeyboardInterrupt):
