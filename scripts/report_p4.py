@@ -7,7 +7,7 @@ from pathlib import Path
 from statistics import mean
 
 from summarize_astra_trials import RESULTS, phase_ms
-from p4_timing_sources import load, real_source, grid_source
+from p4_timing_sources import load, real_source, grid_context_source
 
 ROOT = RESULTS / 'P4_astra'
 ARMS = ('bf16_full', 'bf16_sparse', 'w4_sparse', 'w4_full')
@@ -154,17 +154,24 @@ def grid():
     for tag,(model,k,batches,contexts) in MODELS.items():
         for batch in batches:
             cohort=f'grid_{tag}_b{batch}'
-            root=grid_source(state,cohort)
-            check(root is not None,cohort)
-            plan=plan_at(root,'aligned_summary.json')
-            c=plan['config']
-            check(c['model']==model and c['batch']==batch and c['k']==k and c['warmup_tokens']==16
-                  and c['decode_tokens']==64 and c['mem_fraction']==.98,root)
             for context in contexts:
-                results=[result_at(root,plan,f'b{batch}_L{context}_{a}') for a in ARMS]
+                root,missing_reason=grid_context_source(state,cohort,batch,context,ARMS)
+                check(root is not None,(cohort,context))
+                plan=plan_at(root,None)
+                c=plan['config']
+                check(c['model']==model and c['batch']==batch and c['k']==k and c['warmup_tokens']==16
+                      and c['decode_tokens']==64 and c['mem_fraction']==(.94 if batch==64 else .98),root)
+                results=[]
+                for arm in ARMS:
+                    name=f'b{batch}_L{context}_{arm}'
+                    if (root/name/'result.json').exists():
+                        results.append(result_at(root,plan,name))
+                    else:
+                        check(missing_reason,root/name)
+                        results.append(None)
                 base=results[0]
-                p=base['preflight']
-                check(all(r['preflight']==p and r['unit']['context']==context for r in results),root)
+                p=base['preflight'] if base else None
+                check(all(r is None or (r['preflight']==p and r['unit']['context']==context) for r in results),root)
                 base_ms=None
                 ratios=[]
                 statuses=[]
@@ -172,7 +179,7 @@ def grid():
                     phase='target' if arm=='bf16_full' else 'draft'
                     ms=ratio=None
                     events=0
-                    status=r['status']
+                    status=r['status'] if r else 'unmeasured_after_retry'
                     if status=='measured':
                         check(base['status']=='measured' and r['target_weight_content_fingerprint']==base['target_weight_content_fingerprint']
                               and r['charged_resources']==base['charged_resources'] and r['packed_modules']==dict(target=0,
@@ -189,20 +196,25 @@ def grid():
                         check(p['required_tokens']>=p['estimated_native_capacity'],root)
                     elif status=='skipped_index_capacity':
                         check(p['required_tokens']>=min(c['draft_capacity'],c['verify_capacity']),root)
+                    elif status=='unmeasured_after_retry':
+                        check(missing_reason,root)
                     else:
                         raise ValueError(f'Unresolved unit {root}/{r["unit"]["name"]}')
                     statuses.append(status)
                     ratios.append(ratio)
                     rows.append(dict(model=model,batch=batch,context=context,k=k,arm=arm,status=status,
                                      base_ms=base_ms,draft_ms=ms if arm!='bf16_full' else None,ratio=ratio,
-                                     events=events,capacity=p,source=str(root.relative_to(ROOT)),plan=plan['fingerprint']))
+                                     events=events,capacity=p,reason=missing_reason if r is None else None,source=str(root.relative_to(ROOT)),plan=plan['fingerprint']))
                 measured+=all(s=='measured' for s in statuses)
-                reason='measured' if all(s=='measured' for s in statuses) else (
+                reason='retry stopped (see below)' if 'unmeasured_after_retry' in statuses else 'measured' if all(s=='measured' for s in statuses) else (
                     f"{', '.join(dict.fromkeys(statuses))}, {p['required_tokens']} slots required, pool {p['estimated_native_capacity']}")
                 lines.append(table_row([model,batch,context,base_ms,*ratios[1:],reason]))
     lines.insert(2,f'All four arms ran at {measured} of 39 requested geometries. The table gives the resource check for the remaining geometries.\n')
     lines+=['','The KV pool charges identical target weights, packed draft weights and reserve bytes to all four arms within a batch, including the BF16 controls. Each measured unit passed its local role, graph and cache checks. The standalone packed-weight and native-kernel gates retain their original tolerances. The accompanying JSON includes individual event counts, preflight capacity in tokens and per-arm device means.']
     lines+=['','The initial batch-8 grid attempt overlapped the worker-loss interval. All grid timings in this report come from fresh runs after the original controllers drained.']
+    lines+=['','At 1.7B batch 64 the BF16 sparse preflight requested 334 MiB with 249 MiB free at context 1024. The single retry used memory fraction 0.94 for all four arms, leaving more space for the unchanged preflight while reducing KV capacity. All other batches used 0.98. The table and JSON use the matched retry plan for batch 64.']
+    misses={r['reason'] for r in rows if r['reason']}
+    lines.extend(sorted(misses))
     save('step_grid_report',dict(cells=39,fully_measured_cells=measured,rows=rows),lines)
 
 

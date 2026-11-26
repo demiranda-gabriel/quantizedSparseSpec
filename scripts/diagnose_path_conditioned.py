@@ -11,7 +11,10 @@ from qspec.sparsespec_build import assert_compute_node,build_environment
 from qspec.w4_overlay import digest
 
 
-def make_plan(run,arm,steps):
+SOURCE=Path(__file__).resolve().parents[1]
+
+
+def make_plan(run,arm,steps,optimized=False):
     source=json.loads((run/'plan.json').read_text());cfg=source['config'];name='b8_'+arm
     if fp({k:v for k,v in source.items() if k!='fingerprint'})!=source['fingerprint']:raise ValueError('Corrupt diagnostic source')
     result=json.loads((run/name/'result.json').read_text())
@@ -30,6 +33,23 @@ def make_plan(run,arm,steps):
         source_hashes={n:digest(PROJECT/'code'/n) for n in code},input_hashes={str(p):digest(p) for p in files},
         scope='PATH_CONDITIONED_DIAGNOSTIC_ONLY; live new trajectory, not seeded replay of source outputs; matched NORMAL(k+1) and NORMAL1 on actual held target KV, no probability threshold or gate verdict',
         storage='Full lossless probability rows/raw BF16 vectors and reconstructible KV deltas; local-only/regenerable; 64GiB data+working high-water budget per arm; explicit INCOMPLETE at limit')
+    if optimized:
+        flags=dict(stage_rows=True,parallel_cdf=True,fold_stall=True)
+        if (source.get('overhead')!=flags or cfg['timing_only'] or cfg['model']!='Qwen/Qwen3-8B'
+                or cfg['k']!=4 or cfg['diagnostic_cap'] not in (4096,8192) or arm not in ('w4_sparse','w4_full')
+                or result['configuration']!=cfg or result['unit'] not in source['units']
+                or not result['target_weights_unchanged'] or result['integration_gate']['status']!='PASS'
+                or result['q_sentinel']['status']!='PASS' or result['trace_rows']!=result['output_tokens']
+                or result['completed_scored']!=60 or not (run/'DONE').is_file()):
+            raise ValueError('Require a completed, instrumented optimized Qwen3-8B W4 source')
+        if arm=='w4_full' and (result['draft_attention']['draft_attention']!='full_kv_indices' or result['selection_checks']):
+            raise ValueError('Source full-attention identity differs')
+        plan.update(overhead=flags,journal_steps=1,storage_bytes=19_000_000_000,
+                    storage='19 GB ceiling per cap and arm, including scratch. Retain immutable KV for the first step and raw logits and exact probability supports for every sampled step.')
+        code+=['qspec/full_draft_cache.py','qspec/overhead_cdf.py','qspec/overhead_rows.py']
+        plan['source_hashes']={n:digest(SOURCE/n) for n in code}
+    elif arm=='w4_full' or any(source.get('overhead',{}).values()):
+        raise ValueError('Use --optimized for an optimized source or full-attention W4')
     plan['fingerprint']=fp(plan);return plan
 
 
@@ -69,27 +89,29 @@ def summarize(plan,out,status=None,reason=None):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--arm',choices=['bf16_sparse','w4_sparse'],required=True)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--run',type=Path,required=True);p.add_argument('--arm',choices=['bf16_sparse','w4_sparse','w4_full'],required=True)
+    p.add_argument('--optimized',action='store_true')
     p.add_argument('--steps',type=int,default=200);p.add_argument('--out',type=Path,required=True);p.add_argument('--dry-run',action='store_true');p.add_argument('--max-seconds',type=int,default=2700);a=p.parse_args()
-    if a.steps<200 or not 300<=a.max_seconds<=2800:p.error('Require >=200steps and300..2800seconds')
+    if a.steps<(4 if a.optimized else 200) or not 300<=a.max_seconds<=2800:p.error('Invalid sample size or time budget')
     out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
     with (out/'.path.lock').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);plan=make_plan(a.run.resolve(),a.arm,a.steps);path=out/'plan.json'
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);plan=make_plan(a.run.resolve(),a.arm,a.steps,a.optimized);path=out/'plan.json'
         if path.exists() and json.loads(path.read_text())!=plan:raise ValueError('Changed path diagnostic sources/settings; use fresh output')
         atomic_json(path,plan)
-        (out/'README.md').write_text('# Local diagnostic evidence\n\nkv_journal/ is LOCAL-ONLY, REGENERABLE actual KV evidence. Do not commit or back it up.\nImmutable state manifests/patches reconstruct every saved state; _working/ is disposable mmap scratch.\nAll raw/probability rows are retained.64GiB per-arm data/working budget; budget exhaustion is explicitly INCOMPLETE.\nThis is a live new diagnostic trajectory and has NO gate verdict.8B scaling requires review of1.7B size/results first.\n')
-        if a.dry_run:print(json.dumps(dict(status='CPU_PLAN_ONLY',fingerprint=plan['fingerprint'],strata=plan['strata'],storage_GiB=64,steps=a.steps)));return
+        if a.optimized:(out/'README.md').write_text(plan['scope']+'\n'+plan['storage']+'\n')
+        else:(out/'README.md').write_text('# Local diagnostic evidence\n\nkv_journal/ is LOCAL-ONLY, REGENERABLE actual KV evidence. Do not commit or back it up.\nImmutable state manifests/patches reconstruct every saved state; _working/ is disposable mmap scratch.\nAll raw/probability rows are retained.64GiB per-arm data/working budget; budget exhaustion is explicitly INCOMPLETE.\nThis is a live new diagnostic trajectory and has NO gate verdict.8B scaling requires review of1.7B size/results first.\n')
+        if a.dry_run:print(json.dumps(dict(status='CPU_PLAN_ONLY',fingerprint=plan['fingerprint'],strata=plan['strata'],storage_bytes=plan['storage_bytes'],steps=a.steps)));return
         if (out/'FAILED.json').exists():raise RuntimeError('Path diagnostic failed/incomplete; inspect FAILED.json')
         if summarize(plan,out)['complete']:return
         assert_compute_node();env=build_environment(PROJECT,PROJECT/'build_cache/sparsespec/native')
-        env['PYTHONPATH']=os.pathsep.join([plan['native_plan']['config']['overlay_path'],str(PROJECT/'code'),env['PYTHONPATH']])
+        env['PYTHONPATH']=os.pathsep.join([plan['native_plan']['config']['overlay_path'],str(SOURCE if a.optimized else PROJECT/'code'),env['PYTHONPATH']])
         env.update(LOCAL_RANK='0',LOCAL_WORLD_SIZE='1',PYTHONOPTIMIZE='0',VLLM_MARLIN_USE_ATOMIC_ADD='0',CUDA_LAUNCH_BLOCKING='0')
         attempts=out/'attempts.jsonl';attempt=len(attempts.read_text().splitlines()) if attempts.exists() else 0
         with attempts.open('a') as f:f.write(json.dumps(dict(attempt=attempt))+'\n')
         (out/'PAUSED.json').unlink(missing_ok=True)
         with (out/'worker.log').open('a') as log:
             try:
-                subprocess.run([str(PROJECT/'code/envs/sparsespec/.venv/bin/python'),str(PROJECT/'code/scripts/path_conditioned_worker.py'),
+                subprocess.run([str(PROJECT/'code/envs/sparsespec/.venv/bin/python'),str((SOURCE if a.optimized else PROJECT/'code')/'scripts/path_conditioned_worker.py'),
                     '--plan',str(path),'--out',str(out),'--attempt',str(attempt),'--max-seconds',str(a.max_seconds-60)],
                     env=env,cwd=PROJECT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=a.max_seconds-15)
             except subprocess.TimeoutExpired:
