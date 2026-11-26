@@ -134,10 +134,11 @@ class LiveDiagnostic:
         if [r.status for r in group]!=roles or pool.phase_idx!=old_phase:raise ValueError('Live role/phase changed during diagnostic')
         if not torch.equal(engine.last_probs[:B*Q],actual):raise ValueError('Pending live probabilities changed during diagnostic')
         state_refs=[];start=0
-        journal_dir=self.out/'kv_journal'/directory.name;journal_dir.mkdir(exist_ok=True)
-        bits=before.view(torch.uint16).numpy()
-        for i,(r,p) in enumerate(zip(group,full)):
-            n=len(p);state_refs.append(self.journal.put(f'{self.attempt}:{r.real_entry["observation_id"]}',bits[start:start+n],journal_dir,f'row{i}'));start+=n
+        if len(self.cases)<self.plan.get('journal_steps',float('inf')):
+            journal_dir=self.out/'kv_journal'/directory.name;journal_dir.mkdir(exist_ok=True)
+            bits=before.view(torch.uint16).numpy()
+            for i,(r,p) in enumerate(zip(group,full)):
+                n=len(p);state_refs.append(self.journal.put(f'{self.attempt}:{r.real_entry["observation_id"]}',bits[start:start+n],journal_dir,f'row{i}'));start+=n
         row_metrics=[]
         for kind,rows in scores.items():
             for i,(a,reference) in enumerate(zip(actual_rows,rows)):

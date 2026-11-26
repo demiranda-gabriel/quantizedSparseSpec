@@ -35,16 +35,33 @@ def run(plan,out,attempt,max_seconds):
         proof=json.loads(audit.read_text())
         if proof['fingerprint']!=plan['fingerprint'] or not proof['target_weights_unchanged']:raise ValueError('Invalid prior target-byte audit')
     class Complete(Exception):pass
+    optimized=plan.get('overhead',{})
+    full_draft=plan['arm']=='w4_full'
+    if full_draft:
+        from serve.request.kv_cache_ptr.pillar import PillarCachePtr
+        from serve.request.request import Request
+        from qspec.full_draft_cache import install_full_draft_attention
+        install_full_draft_attention(PillarCachePtr,Request)
     class DiagnosticEngine(ModeEngine):
         def step(self,scheduler,prefill=False):
             roles={r.status.name for r in scheduler.active_requests};is_verify=roles=={'VERIFY'}
             if is_verify:self._diag_verify_ordinal=getattr(self,'_diag_verify_ordinal',0)+1
             self._diag_selected=is_verify and diagnostic.want([r.len_kv_cache-self.k for r in scheduler.active_requests])
             result=step(self,scheduler,prefill)
-            if self._diag_selected:
+            if self._diag_selected and not optimized:
                 diagnostic.check(self);self._diag_raw=None;self._diag_inputs=None
                 if diagnostic.complete:raise Complete()
             return result
+        def finish_iteration(self,scheduler,active,row,entered,metadata,ids,probs):
+            newly=super().finish_iteration(scheduler,active,row,entered,metadata,ids,probs)
+            # After VERIFY has published probabilities, before folded STALL consumes them.
+            if optimized and self._diag_selected and row['phase']=='verify':
+                diagnostic.check(self)
+                self._diag_raw=None
+                self._diag_inputs=None
+                self._diag_selected=False
+                if diagnostic.complete:raise Complete()
+            return newly
     @torch.inference_mode()
     def controlled(model,pool,reqs,**kwargs):
         state['model']=model
@@ -53,18 +70,20 @@ def run(plan,out,attempt,max_seconds):
         if actual!=plan['source_result']['target_weight_content_fingerprint']:raise ValueError('Live target bytes differ from source')
         target=sum(m.__class__.__name__=='PackedDraftLinear' for m in model.target.model.modules())
         draft=sum(m.__class__.__name__=='PackedDraftLinear' for m in model.draft.model.modules())
-        if target or draft!=(4*cfg['shape']['num_hidden_layers'] if plan['arm']=='w4_sparse' else 0):raise ValueError('Live packed weight roles differ')
-        engine=DiagnosticEngine(model,pool,workload,plan['arm'],8,unit['k'],kwargs,max_seconds,timing_only=False,profile_components=False)
+        if target or draft!=(4*cfg['shape']['num_hidden_layers'] if plan['arm'] in ('w4_sparse','w4_full') else 0):raise ValueError('Live packed weight roles differ')
+        engine=DiagnosticEngine(model,pool,workload,plan['arm'],8,unit['k'],kwargs,max_seconds,timing_only=False,profile_components=False,**optimized)
         state['engine']=engine;engine.run()
         raise Complete()
     native.run_spec_scheduler=controlled
+    clip_length=(max(len(e['prompt_token_ids']) for e in workload['entries'])+16384+2*(unit['k']+1)
+                 if optimized else cfg['shape']['max_position_embeddings'])
     error=None;storage=False;timed=False
     try:
         native.run_inference([],model_name=cfg['model'],max_batch_size=8,tp_ranks=1,mem_fraction=cfg['mem_fraction'],
             cuda_graph=True,async_cpu=True,kv_cache='pillar',admit_policy='oracle',batch_policy='naive',chunk_size=32,
-            clip_length=cfg['shape']['max_position_embeddings'],dtype='bfloat16',spec_stride=unit['k'],budget_ratio=cfg['budget'],num_min_budget=cfg['min_budget'],
+            clip_length=clip_length,dtype='bfloat16',spec_stride=unit['k'],budget_ratio=cfg['budget'],num_min_budget=cfg['min_budget'],
             temperature=cfg['sampling']['temperature'],result_dir=None,draft_weight_manifest=cfg['draft_manifest'],
-            draft_weight_mode='w4' if plan['arm']=='w4_sparse' else 'bf16_control',draft_reserve_bytes=unit['reserve_bytes'])
+            draft_weight_mode='w4' if plan['arm'] in ('w4_sparse','w4_full') else 'bf16_control',draft_reserve_bytes=unit['reserve_bytes'])
     except Complete:pass
     except StorageLimit as exc:storage=True;error=str(exc)
     except TimeoutError as exc:timed=True;error=str(exc)
@@ -88,12 +107,16 @@ def main():
     assert_compute_node();plan=json.loads(a.plan.read_text())
     if fp({k:v for k,v in plan.items() if k!='fingerprint'})!=plan['fingerprint']:raise ValueError('Corrupt live diagnostic plan')
     for n,sha in plan['source_hashes'].items():
-        if digest(PROJECT/'code'/n)!=sha:raise ValueError('Changed path diagnostic source:'+n)
+        if digest((Path(__file__).resolve().parents[1] if plan.get('overhead') else PROJECT/'code')/n)!=sha:raise ValueError('Changed path diagnostic source:'+n)
     for n,sha in plan['input_hashes'].items():
         if digest(n)!=sha:raise ValueError('Changed diagnostic input:'+n)
     cfg=plan['native_plan']['config']
     for n,sha in plan['native_plan']['source_hashes'].items():
         if fingerprint((PROJECT/'code'/n).read_text())!=sha:raise ValueError('Changed producer source:'+n)
+        if plan.get('overhead') and n.startswith('qspec/') and fingerprint((Path(__file__).resolve().parents[1]/n).read_text())!=sha:
+            raise ValueError('Live engine differs from source producer:'+n)
+    import serve.run as native
+    if Path(native.__file__).resolve()!=Path(cfg['overlay_path'])/'serve/run.py':raise ValueError('Wrong producer overlay')
     for n,sha in cfg['overlay_files'].items():
         if digest(Path(cfg['overlay_path'])/n)!=sha:raise ValueError('Changed producer overlay')
     for n,sha in cfg['marlin_proof_files'].items():

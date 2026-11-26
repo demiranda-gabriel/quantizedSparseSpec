@@ -59,7 +59,8 @@ def main():
     assert_compute_node();plan=json.loads(a.plan.read_text());cfg=plan['config']
     assert fingerprint({k:v for k,v in plan.items() if k!='fingerprint'})==plan['fingerprint']
     for name,sha in plan['source_hashes'].items():
-        if fingerprint((PROJECT/'code'/name).read_text())!=sha:raise ValueError(f'Changed source:{name}')
+        root=PROJECT/'code' if name.startswith('third_party/') else Path(__file__).resolve().parents[1]
+        if fingerprint((root/name).read_text())!=sha:raise ValueError(f'Changed source:{name}')
     assert source_revisions(PROJECT/'code/third_party')==cfg['source_revisions']
     if not __debug__:raise RuntimeError('Assertions must remain enabled')
     unit=next(u for u in plan['units'] if u['name']==a.unit)

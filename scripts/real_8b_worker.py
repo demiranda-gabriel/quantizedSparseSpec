@@ -69,7 +69,7 @@ def main():
             max(len(e['prompt_token_ids']) for e in workload['entries']),workload['sampling']['max_new_tokens'])
         capacity.update(actual_pages=int(kv_pool.capacity),sufficient=capacity['worst_case_pages']<kv_pool.capacity)
         state['capacity']=capacity
-        if not capacity['sufficient']:raise MemoryError('8B full cohort cap cannot fit matched physical KV pool:'+str(capacity))
+        if not capacity['sufficient']:raise MemoryError('Full cohort cap cannot fit matched physical KV pool:'+str(capacity))
         target_count=sum(isinstance(m,PackedDraftLinear) for m in model.target.model.modules())
         draft_count=sum(isinstance(m,PackedDraftLinear) for m in model.draft.model.modules())
         if target_count or draft_count!=(4*cfg['shape']['num_hidden_layers'] if unit['arm'] in W4_DRAFT_ARMS else 0):raise RuntimeError('Actual packed module role count failed')
