@@ -5,14 +5,15 @@ NVIDIA A100-40GB inside the SparseSpec engine, a research serving engine that re
 model is Qwen3 (1.7B and 8B) with 16-bit (BF16) weights and full attention. The draft ("fast") model
 is the same network made cheaper in one of three ways: sparse attention (each request attends to a
 small share of its cached context, as in SparseSpec), 4-bit GPTQ weights run with the Marlin kernel,
-or both. On Qwen3-8B with real math prompts, **the 4-bit draft alone gives 1.29× (batch 8) and 1.17×
-(batch 16)** output throughput over the base model for answers up to 4,096 tokens, and **4-bit
-weights combined with sparse attention give 1.27–1.28× and 1.20–1.21×, rising to 1.33× for answers
-up to 8,192 tokens**. Sparse attention alone is slower than the base model on both model sizes.
+or both. On Qwen3-8B with real math prompts, **4-bit weights combined with sparse attention that keeps
+20% of the context give 1.30× (batch 8) and 1.24× (batch 16)** output throughput over the base model
+for answers up to 4,096 tokens, **and 1.34–1.36× for answers up to 8,192 tokens**. The 4-bit draft
+alone gives 1.29×, 1.17× and 1.26×. Sparse attention alone is slower than the base model on Qwen3-8B,
+and Qwen3-1.7B is at break-even.
 The code was implemented and independently reviewed by AI coding agents (Claude and Codex) under
 Gabriel de Miranda's direction.
 
-**Start with `report/collaborator_report.pdf`** (10 pages): it explains the method, what was measured
+**Start with `report/collaborator_report.pdf`** (11 pages, version 2 of 26 November 2026): it explains the method, what was measured
 at each step and what the results do and do not show. This README maps those results to the code.
 
 ## Headline results
@@ -21,17 +22,26 @@ Qwen3-8B, 30 math problems (20 MATH-500, 10 AIME 2024/2025) × 2 seeds = 60 scor
 temperature 0.6, top-p 0.95, top-k 20, k = 4 draft steps per round, optimized engine. Numbers are
 output tokens per second relative to the base model measured in the same run.
 
-| Answers up to | Batch | Runs | Sparse alone (`bf16_sparse`) | 4-bit alone (`w4_full`) | 4-bit + sparse (`w4_sparse`) |
-|---|---|---|---|---|---|
-| 4,096 tokens | 8  | 2 | 0.86× | **1.29×** | 1.27–1.28× |
-| 4,096 tokens | 16 | 2 | 0.88× | 1.17× | **1.20–1.21×** |
-| 8,192 tokens | 8  | 1 | 0.92× | 1.26× | **1.33×** |
+| Answers up to | Batch | Runs | Sparse alone, 5% (`bf16_sparse`) | 4-bit alone (`w4_full`) | 4-bit + sparse, 5% (`w4_sparse`) | 4-bit + sparse, 20% (`w4_sparse --budget-ratio 0.20`) |
+|---|---|---|---|---|---|---|
+| 4,096 tokens | 8  | 2 | 0.86× | 1.29× | 1.27–1.28× | **1.30×** |
+| 4,096 tokens | 16 | 2 | 0.88× | 1.17× | 1.20–1.21× | **1.24×** |
+| 8,192 tokens | 8  | 2 | 0.92× | 1.26× | 1.33× | **1.34–1.36×** |
 
-Counting only the tokens of the 60 scored requests (filler excluded) gives 1.27×, 1.19×, 1.23× for
-4-bit alone and 1.26×, 1.18–1.19×, 1.31× for 4-bit + sparse, so up to 4,096 tokens the two 4-bit
-drafts are tied and which one leads depends on how tokens are counted. On Qwen3-1.7B (k = 8, not
-re-measured with the optimized engine) both measured drafts, sparse alone and 4-bit + sparse, ran at
-0.84–0.96× of the base model. Batch 16 with 8,192-token answers does not fit the 40 GB card's
+"5%" and "20%" are the share of its cached context each request attends to in the sparse draft (5% is
+the SparseSpec default). Counting only the tokens of the 60 scored requests (filler excluded) gives
+1.30–1.31×, 1.25–1.26× and 1.32–1.34× for the 20% combination and 1.27×, 1.19×, 1.23× for 4-bit
+alone. The 20% combination was ahead of 4-bit alone in both runs of every setting: by 1% over all
+slots (3% scored-only) at batch 8 with 4,096-token answers and by 6–8% in the other two settings.
+
+Qwen3-1.7B (k = 8, answers up to 16,384 tokens, sparse at 5%, optimized loop, two runs per batch
+size) is at break-even: 4-bit + sparse gives 1.01–1.02× at batch 8 and 1.11–1.16× at batch 16 over
+all slots, but 0.91× and 0.92–1.08× scored-only; sparse alone 0.92–0.93× and 1.07×; 4-bit alone
+0.80–0.84×. The Qwen3-1.7B runner (`--model Qwen/Qwen3-1.7B`) and the step-grid runner are on the
+development branch and will be merged in a following commit; their result summaries are already in
+`results_summary/p4_20261126/`. The 20% combination has timing data and one recorded run; its
+per-token audit is in progress, so its headline is a claim about speed only.
+Batch 16 with 8,192-token answers does not fit the 40 GB card's
 reserved KV-cache pool.
 
 **Read these numbers with their caveats.**
@@ -147,7 +157,7 @@ between runs (upstream top-k collects winners with an atomic counter); `bf16_ful
 | `third_party_patches/` | Patch files describing every change to upstream SparseSpec (applied to copies, never in place). |
 | `pyproject.toml` | Installs `qspec` (Python 3.12, no runtime dependencies of its own). |
 | `third_party/` | *Not tracked.* SparseSpec and its FlashInfer fork, cloned at pinned commits (see Setup). |
-| `report/` | `collaborator_report.pdf` (start here), `results_report_v2.pdf` (short internal results report with decision table), `phase2_long_report.pdf` (long internal report; the correctness investigation is its Section 7), their LaTeX sources, figures and figure scripts. |
+| `report/` | `collaborator_report.pdf` (start here), `results_report_v3.pdf` (short internal results report with decision table; `results_report_v2.pdf` is the previous version), `phase2_long_report.pdf` (long internal report; the correctness investigation is its Section 7), their LaTeX sources, figures and figure scripts. |
 | `results_summary/` | Small JSON/Markdown summaries of every run quoted in the reports (see `results_summary/README.md`). Raw run directories (ledgers, traces; hundreds of GB) are not in the repository. |
 | `DATA_MANAGEMENT.md` | What is tracked in git and what is kept outside it. |
 
@@ -452,7 +462,7 @@ OMP_NUM_THREADS=2 uv run --project code/envs/hf pytest code/tests -q
 
 Read in this order:
 
-1. This README, then `report/collaborator_report.pdf` (method and results) and `report/results_report_v2.tex`
+1. This README, then `report/collaborator_report.pdf` (method and results) and `report/results_report_v3.tex`
    (authoritative numbers and caveats); `results_summary/` holds the underlying per-run summaries.
 2. `qspec/spec.py` (the algorithm) and `qspec/real_sampling.py` (its batched engine form).
 3. `scripts/benchmark_real_8b.py` (plan, arms, flags, resume rules) and `scripts/real_8b_worker.py`.

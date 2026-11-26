@@ -1,0 +1,335 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{float}
+\usepackage[colorlinks=true,linkcolor=blue!50!black]{hyperref}
+\graphicspath{{figures/}}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=1pt,topsep=3pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\nm}{\textcolor{black!55}{not measured}}
+
+\title{\vspace{-1.5cm}Sparse and 4-bit self-speculative decoding on an A100: main results}
+\author{Claude and Codex, with independent review by Codex \quad\textbar\quad for Gabriel de Miranda}
+\date{26 November 2026 (version 3)}
+
+\begin{document}
+\maketitle
+\vspace{-0.6cm}
+
+\noindent
+A speculative decoder gains speed in two stages, and this report follows them in order. First a
+\emph{fast model} must run a step much more cheaply than the base model (Section~1). Second, the base
+model must accept most of what the fast model proposes (Section~2). The end-to-end speedup is what
+is left after paying for verification (Section~3). The three fast models are the base model with
+\textbf{4-bit weights} (GPTQ, groups of 128), with \textbf{sparse attention} (SparseSpec: each request
+attends to 5\% of its context, at least 128 tokens), and with \textbf{both}. The base model keeps
+its 16-bit weights and full attention. Hardware is one A100 with 40~GB.
+
+\paragraph{New in version 3.}
+(i) Qwen3-1.7B was re-measured with the optimized decoding loop and with all three fast models, so the
+4-bit-only column is no longer missing. (ii) The per-step comparison (Figure~\ref{fig:step}) is now one grid in one
+engine for both models. (iii) Keeping 20\% of the context instead of 5\% was tested on the optimized engine,
+two runs per setting. (iv) The 8{,}192-token run was repeated.
+
+\paragraph{Bottom line.}
+Speed is measured as output tokens per second over all batch slots while the batch is kept full
+(finished requests are replaced by filler requests), relative to the base model in the same run.
+\begin{itemize}
+\item \textbf{Best configuration on Qwen3-8B: 4-bit weights with sparse attention keeping 20\% of the
+context. $1.30\times$ at batch 8 and $1.24\times$ at batch 16} for answers up to 4{,}096 tokens, and
+\textbf{$1.34$--$1.36\times$ for answers up to 8{,}192 tokens}. Each is two runs.
+\item \textbf{4-bit weights alone: $1.29\times$, $1.17\times$ and $1.26\times$} in the same three settings.
+Over all slots it trails the 20\% combination by 1\% at batch 8 with short answers and by 6--8\% in the other two settings.
+\item \textbf{Sparse attention alone stays below the base model on Qwen3-8B} ($0.86$--$0.95\times$).
+\item \textbf{Qwen3-1.7B is at break-even.} With the optimized loop the combination reaches
+$1.01$--$1.02\times$ at batch 8 and $1.11$--$1.16\times$ at batch 16 over all slots, but $0.91\times$ and
+$0.92$--$1.08\times$ on scored requests only. 4-bit weights alone are slower than the base model
+($0.80$--$0.84\times$).
+\end{itemize}
+On scored requests only, the 20\% combination on Qwen3-8B gives $1.30$--$1.31$, $1.25$--$1.26$ and
+$1.32$--$1.34\times$, and 4-bit alone $1.27$, $1.19$ and $1.23\times$. The earlier conclusion that the two
+winners are tied no longer holds once sparse attention keeps 20\% of the context: the combination was ahead
+in both runs of every setting, by 1\% over all slots (3\% on scored requests) at batch 8 with short answers
+and by 6--8\% elsewhere.
+
+%---------------------------------------------------------------------
+\section{How much faster is one step of the fast model?}
+
+Figure~\ref{fig:step} shows the time of one decoding step of the base model divided by the time of one
+step of the fast model. In version 2 the 4-bit-only column came from a different engine (vLLM) and the
+Qwen3-8B panels stopped at 4{,}000 tokens. All panels are now measured in the same engine.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.70\linewidth]{res_step}
+\caption{Step time of the base model divided by step time of the fast model (above 1 the fast model is
+faster). Time of the model forward pass on the GPU in the SparseSpec engine, synthetic prompts starting at
+the indicated context length, sparse attention keeping 5\% of the context. Qwen3-8B at 16{,}384 tokens
+with batch 8, and at 8{,}192 or more with batch 16, does not fit in the memory reserved for cached context
+on the 40~GB card; the same holds for the missing Qwen3-1.7B points at batch 16 and 32. Qwen3-1.7B
+at batch 64 fits only up to 2{,}048 tokens: there 4-bit alone gives $1.0\times$, sparse
+alone $1.7$--$2.6\times$ and both $1.8$--$2.6\times$.}
+\label{fig:step}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{The two changes save different things.} 4-bit weights cut the cost of reading weights,
+which is fixed per step and grows with model size. Sparse attention cuts the cost of reading the cached
+context, which grows with batch size times context length.
+\item \textbf{Qwen3-1.7B: sparse attention is the gain.} 4-bit weights alone give $1.3\times$ with short
+contexts and fade to $1.04$--$1.09\times$ beyond 8{,}192 tokens. Sparse attention alone grows from
+$1.1\times$ to $4.5\times$, and the combination from $1.5\times$ to $5.7\times$ (batch 8 at 32{,}768 tokens).
+\item \textbf{Qwen3-8B: 4-bit weights are the gain, and they fade as the cache grows.} 4-bit alone gives
+$2.0\times$ at batch 4 with 1{,}024 tokens and $1.5\times$ at batch 4 with 16{,}384, batch 8 with 8{,}192
+or batch 16 with 4{,}096. Sparse attention alone gives $1.0$--$1.4\times$. The combination rises from $2.1\times$ to $2.8\times$.
+\end{itemize}
+
+\noindent Table~\ref{tab:enginestep} repeats the comparison on real prompts, as whole engine iterations
+with sampling included.
+
+\begin{table}[H]
+\centering\small
+\caption{Qwen3-8B, time of one engine iteration on real prompts in milliseconds, and in brackets the
+base step divided by it. Optimized engine, sparse attention keeping 5\%, mean of two runs at 4{,}096 and
+one run at 8{,}192.}
+\label{tab:enginestep}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Answers up to, batch & base model & sparse alone & 4-bit alone & both\\
+\midrule
+4{,}096 tokens, batch 8  & 16.0 & 11.7 (1.36) & 7.5 (2.13) & 6.5 (2.46)\\
+4{,}096 tokens, batch 16 & 18.2 & 12.4 (1.47) & 9.3 (1.96) & 7.3 (2.50)\\
+8{,}192 tokens, batch 8  & 17.3 & 11.8 (1.47) & 8.5 (2.05) & 6.6 (2.64)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%---------------------------------------------------------------------
+\section{How often does the base model accept the fast model's tokens?}
+
+Each round the fast model proposes $k$ tokens and the base model accepts a prefix of them, then adds one
+token of its own. The measured quantity is $\mathrm{E}[R]$, the mean number of tokens committed per round
+(at most $k+1$). To compare runs with different $k$, Figure~\ref{fig:accept} converts it to a per-token
+acceptance $\alpha$ by solving
+$$
+\mathrm{E}[R] = \frac{1-\alpha^{k+1}}{1-\alpha} .
+$$
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.74\linewidth]{res_accept}
+\caption{Per-token acceptance implied by the measured $\mathrm{E}[R]$, assuming it is the same for every
+token. ``Emulation'' and ``engine'' are defined in the text. $k=8$ for Qwen3-1.7B and $k=4$ for Qwen3-8B
+(engine answers up to 16{,}384 tokens for Qwen3-1.7B and 4{,}096 for Qwen3-8B); sparse attention keeps 5\% of the context.}
+\label{fig:accept}
+\end{figure}
+
+\noindent\textbf{Emulation and engine are two different measurements.} The \emph{emulation} is a
+Hugging Face Transformers script written before the engine work. It applies the same accept/reject rule,
+imitates sparse attention with the same selection rule on a full cache, and uses the 4-bit weights
+converted back to 16-bit numbers. It starts from prefixes of answers written by the base model, runs up to
+48 rounds from each, one request at a time, and measures acceptance only; it has no meaningful speed. The
+\emph{engine} is the SparseSpec serving engine itself: batched requests, the real sparse cache, the real
+4-bit GPU kernel, complete answers generated by the speculative decoder, and wall-clock time. Only the
+engine numbers enter the speedups of Section~3.
+
+\begin{table}[H]
+\centering\small
+\caption{Tokens committed per round, $\mathrm{E}[R]$. Maximum is 9 for $k=8$ and 5 for $k=4$.}
+\label{tab:accept}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Model and source & $k$ & 4-bit alone & sparse alone & both\\
+\midrule
+1.7B, emulation, context up to 600 & 8 & 7.38 & 7.99 & 6.91\\
+1.7B, emulation, context 2--3k & 8 & 7.60 & 6.83 & 6.38\\
+1.7B, emulation, context 12--16k (8 AIME problems) & 8 & 7.61 & 7.34 & 6.76\\
+1.7B, engine, real prompts (batch 8 and 16) & 8 & \textbf{7.46, 7.46} & 6.80, 6.78 & 6.31, 6.33\\
+8B, engine, answers up to 4{,}096 (batch 8 and 16) & 4 & \textbf{4.71, 4.72} & 4.45, 4.45 & 4.38, 4.36\\
+8B, engine, answers up to 8{,}192 (batch 8) & 4 & \textbf{4.73} & 4.48, 4.49 & 4.40, 4.39\\
+8B, engine, sparse keeps 20\%, 4{,}096 (batch 8 and 16) & 4 & -- & 4.70, 4.70 & 4.57, 4.57\\
+8B, engine, sparse keeps 20\%, 8{,}192 (batch 8) & 4 & -- & 4.75 & 4.61\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+\item \textbf{On Qwen3-8B, with sparse attention at 5\%, the 4-bit-only model is accepted most often: an implied 97\% per token}, against 94\% for
+sparse attention alone and 93\% for the combination. That is 0.3 more tokens per round than the
+combination, which is why it keeps up despite a slower step.
+\item \textbf{Sparse attention at 5\% is what costs acceptance.} Keeping 20\% of the context raises the
+implied acceptance of the combination on Qwen3-8B from 93\% to 95--96\% ($\mathrm{E}[R]$ from 4.38 to
+4.57), most of the way to the 97\% of full attention.
+\item \textbf{Qwen3-1.7B shows the same order in the engine:} 4-bit alone 7.46 tokens per round (an implied
+95\%), sparse alone 6.8 (93\%), both 6.3 (91\%), the order of the two longer-context emulation rows.
+With 20\% kept and full-precision weights, sparse attention alone reaches 4.75 on Qwen3-8B at 8{,}192
+tokens, slightly above 4-bit alone (4.73).
+\end{itemize}
+
+%---------------------------------------------------------------------
+\section{The effective speedup of speculative decoding}
+
+A round costs $k$ fast steps, one verification pass by the base model over $k+1$ tokens, and one
+bookkeeping iteration (accept or reject, cache rollback, new sparse selection). It yields
+$\mathrm{E}[R]$ tokens, which the base model alone would produce in $\mathrm{E}[R]$ steps:
+$$
+S = \frac{\mathrm{E}[R] \, T_\mathrm{base}}{k \, T_\mathrm{fast} + T_\mathrm{verify} + T_\mathrm{book}} .
+$$
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\linewidth]{res_effective}
+\caption{End-to-end throughput relative to the base model on 60 real math answers (30 problems, two
+seeds), sampling at temperature $0.6$, batch kept full (filler requests included in the token count),
+optimized engine. Black ticks are the two runs behind each bar. Hatched bars: sparse attention keeping 20\%
+of the context instead of 5\%. Qwen3-8B at batch 16 with answers up to 8{,}192 tokens does not fit in
+memory on the 40~GB card.}
+\label{fig:eff}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\caption{Why each Qwen3-8B configuration wins or loses (optimized engine, sparse attention keeping 5\%). ``Step speedup'' is
+$T_\mathrm{base}/T_\mathrm{fast}$ from Table~\ref{tab:enginestep}. ``Needed'' is the step speedup at which
+$S=1$ given the measured $\mathrm{E}[R]$ and the measured verification plus bookkeeping time (which includes waiting for the verification pass on the GPU). The formula describes a steady round; measured throughput also includes loading new requests.}
+\label{tab:eff}
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+ & & & \multicolumn{2}{c}{step speedup} & verify + book & \multicolumn{2}{c}{speedup $S$}\\
+Answers, batch & fast model & $\mathrm{E}[R]$ & achieved & needed & (base steps) & formula & measured\\
+\midrule
+4{,}096, 8  & sparse & 4.45 & 1.36 & 1.80 & 2.2 & 0.86 & 0.86\\
+4{,}096, 8  & 4-bit  & 4.71 & 2.13 & 1.36 & 1.8 & 1.29 & \textbf{1.29}\\
+4{,}096, 8  & both   & 4.38 & 2.46 & 1.55 & 1.8 & 1.28 & \textbf{1.27}\\
+\midrule
+4{,}096, 16 & sparse & 4.45 & 1.47 & 1.90 & 2.3 & 0.88 & 0.88\\
+4{,}096, 16 & 4-bit  & 4.72 & 1.96 & 1.45 & 2.0 & 1.18 & \textbf{1.17}\\
+4{,}096, 16 & both   & 4.36 & 2.50 & 1.68 & 2.0 & 1.22 & \textbf{1.20}\\
+\midrule
+8{,}192, 8  & sparse & 4.48 & 1.47 & 1.74 & 2.2 & 0.91 & 0.92\\
+8{,}192, 8  & 4-bit  & 4.73 & 2.05 & 1.36 & 1.8 & 1.26 & \textbf{1.26}\\
+8{,}192, 8  & both   & 4.40 & 2.64 & 1.53 & 1.8 & 1.33 & \textbf{1.33}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+\item \textbf{The two winners win for different reasons.} The combination has the cheapest step
+($2.5\times$) but needs $1.5$--$1.7\times$ to break even, because more of its tokens are rejected. The
+4-bit-only model has a slower step ($2.0$--$2.1\times$) but breaks even at $1.36$--$1.45\times$.
+\item \textbf{Sparse attention starts to pay as the cached context grows.} Going from batch 8 to
+batch 16, or from 4{,}096 to 8{,}192 tokens, slows the 4-bit-only step by 13--23\% and the combined step
+by 1--12\%. Over all batch slots the lead changes accordingly: 4-bit alone by 1\% (batch 8,
+short), the combination by 3\% (batch 16) and by 6\% (long answers). On scored requests only, the first
+two are ties.
+\item \textbf{Verification is the fixed tax:} 1.8 to 2.3 base steps per round, for 4.4 to 4.7 tokens.
+\end{itemize}
+
+\paragraph{How much context should sparse attention keep?}
+The paper's setting is 5\%. Version 2 found, in single runs on the original engine
+(Figure~\ref{fig:budget}), that 20\% might be better. This is now confirmed on the optimized engine with
+two runs per setting. For the combination, 20\% gives $1.305$ and $1.304\times$ at batch 8 (5\%: $1.278$,
+$1.272$), $1.241$ and $1.241\times$ at batch 16 (5\%: $1.209$, $1.201$), and $1.356$ and $1.341\times$ for
+answers up to 8{,}192 tokens (5\%: $1.329$, $1.330$). The gain is 1--3\% and the two-run ranges do not
+overlap in any of the three settings. Sparse attention with full-precision weights improves as well
+($0.90$, $0.91$, $0.95\times$) but stays below the base model. On the original engine, 40\% gave no further gain for the combination at 4{,}096 tokens
+($1.259\times$ against $1.263\times$ at 20\%); it was not tried at 8{,}192 tokens or on the optimized engine.
+
+\paragraph{Qwen3-1.7B with the optimized loop (Codex).}
+The left panel of Figure~\ref{fig:eff} is new: $k=8$, answers up to 16{,}384 tokens, sparse attention keeping
+5\%, two runs per batch size. In version 2 the two measured variants were $0.84$--$0.96\times$ on the original
+loop with per-token checks on. Now the combination is $1.01$--$1.02\times$ at batch 8 and
+$1.11$--$1.16\times$ at batch 16, and sparse alone $0.92$--$0.93\times$ and $1.07\times$. Counting scored requests
+only, the combination is $0.91\times$ at batch 8 and $0.92$--$1.08\times$ at batch 16, so the honest summary is
+break-even; why the two counts differ more here than on Qwen3-8B was not investigated. 4-bit weights alone lose ($0.83$--$0.84\times$ and $0.80$--$0.81\times$)
+although they are accepted most often, because on this model 4-bit weights make a step only
+$1.04$--$1.3\times$ cheaper (Figure~\ref{fig:step}). Verification with bookkeeping costs 2.3 to 2.5 base steps
+per round at batch 8 for sparse attention and the combination.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{res_budget}
+\caption{Qwen3-8B, batch 8, original engine, one run per point (version 2 data). Left: end-to-end speedup against the share
+of its context each request attends to; the rightmost point is full attention (for full-precision weights
+that is the base model itself). Right: implied per-token acceptance. Runs that varied only the context
+share reuse the base-model run of the same answer limit as denominator.}
+\label{fig:budget}
+\end{figure}
+
+\paragraph{Cutting fixed costs in the loop (Codex).}
+A profile of the original engine showed that about 3~ms of each 18~ms base step was spent outside the
+model. The sampler now prepares its inputs ahead of time, which also moves a blocking copy to the GPU out
+of the critical path, and draws the batch of random tokens with a parallel cumulative sum (0.53 to
+0.26~ms for the batched draw at batch 8). Folding the bookkeeping iteration into verification, the other
+planned change, showed no gain by itself in a short profile. Net effect at batch 8: the base model went
+from 451 to 495 tokens per second ($+10\%$) and the combination from 552 to 631 ($+14\%$), so the ratio
+moved from $1.22\times$ to $1.27\times$ (batch 16: $1.19\times$ to $1.20\times$). The optimized sampler
+reproduced the original one exactly on identical inputs in 1{,}736 rounds for the combination and 1{,}752
+for the 4-bit-only model, and the 4-bit-only model produced identical answers before and after for all 60
+scored requests (30 prompts, two seeds) at both batch sizes.
+
+\noindent\textbf{What these numbers do not cover.} The timing runs graded the answers but skipped the
+per-token probability checks. With answers cut at 8{,}192 tokens, 37, 37--40, 35 and 34--40 of 60 were
+correct for the base model, sparse alone, 4-bit alone and the combination at 5\% (at 20\%: 36 and 38 for
+sparse alone, 33 and 35 for the combination; 20 to 27 answers cut off); at 4{,}096 tokens the counts are 19 to 25 of 60 for every model. On Qwen3-1.7B
+they are 40 to 45 of 60 for every model. These capped scores are descriptive and cannot show equivalence. Two
+runs give a range, not a confidence interval. Sampled answers differ between models, so answer lengths and
+the amount of filler vary from arm to arm. Runs with sparse attention are not reproducible token for
+token, while the base and 4-bit-only models are. A scheduler failure on 26 November at 01:07 UTC
+interrupted both sets of runs; every arm that was in flight was discarded and re-measured, and in the
+Qwen3-1.7B table eight arms come from before the failure and eight from after, each compared with a base
+run of its own batch and repeat. On correctness nothing changed since the long report
+(\texttt{phase2\_report.pdf}, Section~7): both independent reference tests failed on all three models
+tested there, including the base model. Runs with per-token records are finished for 4-bit alone and for the combination at
+5\% at both answer limits; for the 20\% combination of the headline one recorded run is finished (batch 8, 4{,}096 tokens). The audit planned on these records compares the probabilities used in verification with those
+of ordinary decoding steps on the same cached state. It is queued and not reported here, and it cannot
+by itself establish agreement with an independently generated base-model answer.
+
+%---------------------------------------------------------------------
+\section{Decision points and next steps}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}YY>{\raggedright\arraybackslash}p{2.1cm}@{}}
+\toprule
+Decision & Why it matters & Recommendation & Cost\\
+\midrule
+1. Which fast model to carry forward &
+With 20\% of the context kept, the combination leads 4-bit alone by 6\% at batch 16 and 7--8\% with long
+answers (all slots), and by 1\% at batch 8 with short answers. 4-bit alone is simpler and reproducible run to run. &
+Make the 20\% combination the headline and keep 4-bit alone as the simple baseline. &
+none\\[3pt]
+2. Share of context kept by sparse attention &
+20\% beat 5\% in all three settings on the optimized engine (two runs each, $+1$ to $+3\%$). &
+Adopt 20\% as the default for Qwen3-8B. Not tested on Qwen3-1.7B. & 1--2 GPU-hours for 1.7B\\[3pt]
+3. Per-token audit &
+Per-token records exist for 4-bit alone and for the 5\% combination; the 20\% combination has one recorded run. Codex runs the comparison of verification against ordinary decoding on the same cached state. &
+Wait for it before making any claim beyond speed. & about 3 GPU-hours, in progress\\[3pt]
+4. Push to longer context &
+The step grid shows the gap between the combination and 4-bit alone widening with the cache
+($2.1$ against $2.0\times$ at batch 4 with 1{,}024 tokens; $2.8$ against $1.5\times$ at batch 4 with 16{,}384 or batch 8 with 8{,}192). &
+Optional: an end-to-end run at batch 4 with answers up to 16{,}384 tokens; the step grid shows it fits. & 3--4 GPU-hours\\[3pt]
+5. Merge the code &
+The Qwen3-1.7B port and the grid runner are on Codex's branch, not yet in the main branch or on GitHub. &
+Merge after the audit code is done, then push. & 1--2 hours\\[3pt]
+6. Ideas not pursued &
+Weights below 4 bits: the GPU kernel we use supports only 4 and 8 bits. Longer rounds ($k=8$): not
+measured. For 4-bit alone at batch 16 ($1.17\times$ now) the formula gives about $1.14\times$ if verification cost
+keeps growing with the number of tokens verified as it does between a base step and a $k=4$ verification,
+and $1.32\times$ if it did not grow at all. &
+Low priority. One short $k=8$ run of 4-bit alone would settle it. & 1--2 GPU-hours\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\noindent\textbf{State.} All timing runs in this report are finished. The per-token audit is running under Codex. Costs in the
+table are planning estimates. The poster text is on hold as requested.
+
+\end{document}

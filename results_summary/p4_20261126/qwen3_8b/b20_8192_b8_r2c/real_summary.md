@@ -1,0 +1,12 @@
+# Real-prompt aligned inference
+
+Separate-v2 real inference; unchanged full-vocab sampler/RNG and k+2 phase schedule. Support recording, q sentinels, full probability scans and full KV-prefix scans disabled; cheap bounds/ownership and live-row compaction retained.
+
+| B | Arm | Status | Output tok/s | Scored tok/s | E[R] | Accuracy | vs full |
+|---|---|---|---|---|---|---|---|
+| 8 | bf16_full | measured | 458.5682161819211 | 422.1325611950127 | None | {'correct': 37, 'total': 60, 'by_dataset': {'aime2024': {'correct': 4, 'total': 10, 'truncated': 6, 'eos_finished': 4}, 'aime2025-i': {'correct': 0, 'total': 4, 'truncated': 4, 'eos_finished': 0}, 'aime2025-ii': {'correct': 0, 'total': 6, 'truncated': 6, 'eos_finished': 0}, 'math500': {'correct': 33, 'total': 40, 'truncated': 7, 'eos_finished': 33}}, 'fraction': 0.6166666666666667, 'cap': 8192, 'truncated': 23, 'eos_finished': 37, 'scope': 'Accuracy under the declared output cap; truncation-limited, report truncation counts'} | 1.0 |
+| 8 | bf16_sparse | measured | 435.1125381808176 | 390.9787478937599 | 4.746714075527219 | {'correct': 36, 'total': 60, 'by_dataset': {'aime2024': {'correct': 4, 'total': 10, 'truncated': 6, 'eos_finished': 4}, 'aime2025-i': {'correct': 0, 'total': 4, 'truncated': 4, 'eos_finished': 0}, 'aime2025-ii': {'correct': 0, 'total': 6, 'truncated': 6, 'eos_finished': 0}, 'math500': {'correct': 32, 'total': 40, 'truncated': 8, 'eos_finished': 32}}, 'fraction': 0.6, 'cap': 8192, 'truncated': 24, 'eos_finished': 36, 'scope': 'Accuracy under the declared output cap; truncation-limited, report truncation counts'} | 0.9488501880998261 |
+| 8 | w4_sparse | measured | 614.9897310758689 | 566.4611411419538 | 4.609346424102416 | {'correct': 33, 'total': 60, 'by_dataset': {'aime2024': {'correct': 2, 'total': 10, 'truncated': 8, 'eos_finished': 2}, 'aime2025-i': {'correct': 0, 'total': 4, 'truncated': 4, 'eos_finished': 0}, 'aime2025-ii': {'correct': 0, 'total': 6, 'truncated': 6, 'eos_finished': 0}, 'math500': {'correct': 31, 'total': 40, 'truncated': 9, 'eos_finished': 31}}, 'fraction': 0.55, 'cap': 8192, 'truncated': 27, 'eos_finished': 33, 'scope': 'Accuracy under the declared output cap; truncation-limited, report truncation counts'} | 1.3411084967822824 |
+
+Seeded replay parity required against instrumented engine before timing use; tracing and q sentinel DISABLED. Existing HF teacher gate FAIL remains unresolved; no HF-equivalence or target-law certification from timing/parity.
+Diagnostic output cap: 8192

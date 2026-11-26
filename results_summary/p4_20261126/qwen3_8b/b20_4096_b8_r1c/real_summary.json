@@ -1,0 +1,173 @@
+{
+  "status": "complete",
+  "completed": [
+    "b8_bf16_full",
+    "b8_bf16_sparse",
+    "b8_w4_sparse"
+  ],
+  "expected": 3,
+  "table": [
+    {
+      "batch": 8,
+      "arm": "bf16_full",
+      "status": "measured",
+      "output_tokens_per_second": 495.28040220616356,
+      "scored_output_tokens_per_second": 460.0714668573041,
+      "E_R": null,
+      "accuracy": {
+        "correct": 24,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 1,
+            "total": 10,
+            "truncated": 9,
+            "eos_finished": 1
+          },
+          "aime2025-i": {
+            "correct": 0,
+            "total": 4,
+            "truncated": 4,
+            "eos_finished": 0
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6,
+            "truncated": 6,
+            "eos_finished": 0
+          },
+          "math500": {
+            "correct": 23,
+            "total": 40,
+            "truncated": 17,
+            "eos_finished": 23
+          }
+        },
+        "fraction": 0.4,
+        "cap": 4096,
+        "truncated": 36,
+        "eos_finished": 24,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "context": {
+        "min": 35,
+        "max": 4344,
+        "p10": 451.0,
+        "median": 1862.0,
+        "p90": 3599.0
+      },
+      "filler_tokens": 16339,
+      "versus_full": 1.0,
+      "versus_bf16_sparse": 1.109506851793664
+    },
+    {
+      "batch": 8,
+      "arm": "bf16_sparse",
+      "status": "measured",
+      "output_tokens_per_second": 446.39688471096645,
+      "scored_output_tokens_per_second": 411.1958912248584,
+      "E_R": 4.701182136602452,
+      "accuracy": {
+        "correct": 22,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 0,
+            "total": 10,
+            "truncated": 10,
+            "eos_finished": 0
+          },
+          "aime2025-i": {
+            "correct": 0,
+            "total": 4,
+            "truncated": 4,
+            "eos_finished": 0
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6,
+            "truncated": 6,
+            "eos_finished": 0
+          },
+          "math500": {
+            "correct": 22,
+            "total": 40,
+            "truncated": 18,
+            "eos_finished": 22
+          }
+        },
+        "fraction": 0.36666666666666664,
+        "cap": 4096,
+        "truncated": 38,
+        "eos_finished": 22,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "context": {
+        "min": 35,
+        "max": 4344,
+        "p10": 458.0,
+        "median": 1911.0,
+        "p90": 3630.0
+      },
+      "filler_tokens": 18633,
+      "versus_full": 0.901301328949315,
+      "versus_bf16_sparse": 1.0
+    },
+    {
+      "batch": 8,
+      "arm": "w4_sparse",
+      "status": "measured",
+      "output_tokens_per_second": 646.3360971191601,
+      "scored_output_tokens_per_second": 603.8470291659199,
+      "E_R": 4.579075912876362,
+      "accuracy": {
+        "correct": 22,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 0,
+            "total": 10,
+            "truncated": 10,
+            "eos_finished": 0
+          },
+          "aime2025-i": {
+            "correct": 0,
+            "total": 4,
+            "truncated": 4,
+            "eos_finished": 0
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6,
+            "truncated": 6,
+            "eos_finished": 0
+          },
+          "math500": {
+            "correct": 22,
+            "total": 40,
+            "truncated": 18,
+            "eos_finished": 22
+          }
+        },
+        "fraction": 0.36666666666666664,
+        "cap": 4096,
+        "truncated": 38,
+        "eos_finished": 22,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "context": {
+        "min": 35,
+        "max": 4344,
+        "p10": 452.0,
+        "median": 1865.0,
+        "p90": 3643.0
+      },
+      "filler_tokens": 15041,
+      "versus_full": 1.3049902524714043,
+      "versus_bf16_sparse": 1.4478956266409666
+    }
+  ],
+  "scope": "Separate-v2 real inference; unchanged full-vocab sampler/RNG and k+2 phase schedule. Support recording, q sentinels, full probability scans and full KV-prefix scans disabled; cheap bounds/ownership and live-row compaction retained.",
+  "diagnostic": true,
+  "correctness": "Seeded replay parity required against instrumented engine before timing use; tracing and q sentinel DISABLED. Existing HF teacher gate FAIL remains unresolved; no HF-equivalence or target-law certification from timing/parity."
+}

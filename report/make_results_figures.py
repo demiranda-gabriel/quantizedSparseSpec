@@ -23,7 +23,7 @@ plt.rcParams.update({
     "xtick.labelsize": 8.5, "ytick.labelsize": 8.5, "axes.spines.top": False, "axes.spines.right": False,
     "savefig.bbox": "tight", "figure.constrained_layout.use": True,
 })
-BM = {1: ("v", ":"), 8: ("o", "-"), 16: ("s", "--"), 32: ("^", "-."), 64: ("D", "-")}
+BM = {1: ("v", ":"), 4: ("v", ":"), 8: ("o", "-"), 16: ("s", "--"), 32: ("^", "-."), 64: ("D", "-")}
 
 
 def vllm(tag):
@@ -54,23 +54,18 @@ def native(root):
     return out
 
 
+GRID = "results/P4_astra/step_grid_report.json"  # copy in the repository: results_summary/p4_20261126/step_grid_report.json
+
+
 def step_speedups():
+    """Base step / fast step, model forward time on the GPU, all fast models in the same engine.
+    Synthetic prompts at a fixed initial context; rows are matched within one plan by the grid report."""
     res = {"1.7B": {"q": {}, "sparse": {}, "both": {}}, "8B": {"q": {}, "sparse": {}, "both": {}}}
-    for m, a, b in (("1.7B", "vllm_bf16_v2", "vllm_w4g128_v2"), ("8B", "vllm8b_bf16", "vllm8b_w4g128")):
-        fa, fb = vllm(a), vllm(b)
-        for k in fa:
-            if k in fb:
-                res[m]["q"][k] = fa[k] / fb[k]
-    for m, roots in (("1.7B", ["native_scaling_512k_m70", "aligned_w4", "aligned_w4_b16r", "aligned_w4_b32r"]),
-                     ("8B", ["aligned_w4_8b_v4_b8", "aligned_w4_8b_v4_b16"])):
-        for root in roots:
-            d = native(root)
-            for (b, L, arm), t in d.items():
-                if arm == "bf16_full":
-                    continue
-                base = d.get((b, L, "bf16_full"))
-                if base:
-                    res[m]["sparse" if arm == "bf16_sparse" else "both"][(b, L)] = base / t
+    name = {"w4_full": "q", "bf16_sparse": "sparse", "w4_sparse": "both"}
+    for r in json.load(open(os.path.join(ROOT, GRID)))["rows"]:
+        if r["status"] == "measured" and r["arm"] in name and r.get("ratio"):
+            m = "8B" if "8" in str(r["model"]).upper().replace("1.7", "").replace("1P7", "") else "1.7B"
+            res[m][name[r["arm"]]][(r["batch"], r["context"])] = r["ratio"]
     return res
 
 
@@ -93,7 +88,7 @@ def fig_step():
             ax.axhline(1, color="k", lw=0.7, ls="--")
             ax.set_xlim(9.6, 15.4)
             ax.set_xticks([10, 11, 12, 13, 14, 15], ["1k", "2k", "4k", "8k", "16k", "32k"])
-            ax.set_ylim(0.9, 3.9)
+            ax.set_ylim(0.8, 6.0)
             ax.set_title(f"Qwen3-{m}: {title}", fontsize=8.8)
             ax.legend(frameon=False, fontsize=7, loc="upper left", handlelength=2.2)
             if r == 1:
@@ -120,7 +115,7 @@ def fig_accept():
         ("1.7B emulation\nshort context", 8, {"q": 7.38, "sparse": 7.99, "both": 6.91}),
         ("1.7B emulation\n2-3k context", 8, {"q": 7.60, "sparse": 6.83, "both": 6.38}),
         ("1.7B emulation\n12-16k context", 8, {"q": 7.61, "sparse": 7.34, "both": 6.76}),
-        ("1.7B engine\nreal prompts", 8, {"q": None, "sparse": 6.75, "both": 6.27}),
+        ("1.7B engine\nreal prompts", 8, {"q": 7.456, "sparse": 6.790, "both": 6.317}),
         ("8B engine\nreal prompts", 4, {"q": 4.715, "sparse": 4.454, "both": 4.375}),
     ]
     fig, ax = plt.subplots(figsize=(7.2, 2.8))
@@ -147,29 +142,47 @@ def fig_accept():
     plt.close(fig)
 
 
+# End-to-end speedups (all-slot tokens per second / base model). Each entry is a list of runs.
+# 8B: optimized engine, results/P3_astra/integrated_report.md plus results/P4/{int_8192_b8_r2c,b20_*}.
+# 1.7B: optimized loop, results/P4_astra/real_1p7b_report.md (k=8, answers up to 16,384 tokens).
+EFFECTIVE = {
+    "1.7B": (["batch 8", "batch 16"],
+             {"q": [[0.8430, 0.8309], [0.7981, 0.8137]],
+              "sparse": [[0.9243, 0.9284], [1.0731, 1.0712]],
+              "both": [[1.0177, 1.0123], [1.1146, 1.1619]]}),
+    "8B": (["4,096 tokens\nbatch 8", "4,096 tokens\nbatch 16", "8,192 tokens\nbatch 8"],
+           {"q": [[1.2895, 1.2864], [1.1700, 1.1694], [1.2590, 1.2603]],
+            "sparse": [[0.8643, 0.8613], [0.8790, 0.8775], [0.9153, 0.9187]],
+            "both": [[1.2776, 1.2720], [1.2090, 1.2008], [1.3286, 1.3296]],
+            "both20": [[1.3050, 1.3042], [1.2405, 1.2408], [1.3559, 1.3410]]}),
+}
+EFF_TITLE = {"1.7B": "Qwen3-1.7B (k=8, answers up to 16,384 tokens)", "8B": "Qwen3-8B (k=4), by answer cap and batch"}
+SERIES = (("q", "4-bit weights alone", C_Q), ("sparse", "sparse attention alone (5%)", C_SPARSE),
+          ("both", "both, 5% of context", C_BOTH), ("both20", "both, 20% of context", C_BOTH))
+
+
 def fig_effective():
-    """Qwen3-8B, optimized engine, results/P3_astra/integrated_report.md (ratio to the base of the same run)."""
-    fig, ax = plt.subplots(figsize=(7.2, 2.9))
-    groups = ["answers up to 4,096\nbatch 8", "answers up to 4,096\nbatch 16", "answers up to 8,192\nbatch 8"]
-    data = {
-        "q": [[1.2895, 1.2864], [1.1700, 1.1694], [1.2590]],
-        "sparse": [[0.8643, 0.8613], [0.8790, 0.8775], [0.9153]],
-        "both": [[1.2776, 1.2720], [1.2090, 1.2008], [1.3286]],
-    }
-    x = np.arange(len(groups))
-    for i, (v, lab, col) in enumerate((("q", "4-bit weights alone", C_Q), ("sparse", "sparse attention alone", C_SPARSE),
-                                       ("both", "both combined", C_BOTH))):
-        for j, vals in enumerate(data[v]):
-            xx = x[j] + (i - 1) * 0.27
-            mval = float(np.mean(vals))
-            ax.bar(xx, mval, 0.27, color=col, label=lab if j == 0 else None)
-            ax.plot([xx] * len(vals), vals, "k_", ms=8, mew=1.1)
-            ax.text(xx, max(vals) + 0.02, f"{mval:.2f}", ha="center", fontsize=8)
-    ax.axhline(1, color="k", lw=0.8, ls="--")
-    ax.set_xticks(x, groups)
-    ax.set_ylim(0, 1.62)
-    ax.set_ylabel("tokens per second / base model")
-    ax.legend(frameon=False, ncol=3, loc="upper center")
+    fig, axs = plt.subplots(1, 2, figsize=(7.4, 3.0), sharey=True, gridspec_kw={"width_ratios": [2, 4]})
+    for ax, m in zip(axs, ("1.7B", "8B")):
+        groups, data = EFFECTIVE[m]
+        ser = [t for t in SERIES if t[0] in data]
+        w = 0.8 / len(ser)
+        x = np.arange(len(groups))
+        for i, (v, lab, col) in enumerate(ser):
+            for j, vals in enumerate(data[v]):
+                xx = x[j] + (i - (len(ser) - 1) / 2) * w
+                mval = float(np.mean(vals))
+                ax.bar(xx, mval, w, color=col, label=lab if j == 0 else None, edgecolor="white", linewidth=0.4,
+                       hatch="///" if v == "both20" else None)
+                ax.plot([xx] * len(vals), vals, "k_", ms=7, mew=1.1)
+                ax.text(xx, max(vals) + 0.02, f"{mval:.2f}", ha="center", fontsize=7)
+        ax.axhline(1, color="k", lw=0.8, ls="--")
+        ax.set_xticks(x, groups)
+        ax.set_xlim(-0.6, len(groups) - 0.4)
+        ax.set_title(EFF_TITLE[m], fontsize=8.8)
+    axs[0].set_ylim(0, 1.72)
+    axs[0].set_ylabel("tokens per second / base model")
+    axs[1].legend(frameon=False, ncol=2, loc="upper center", fontsize=7.2, columnspacing=1.0, handlelength=1.4)
     fig.savefig(os.path.join(OUT, "res_effective.pdf"))
     plt.close(fig)
 

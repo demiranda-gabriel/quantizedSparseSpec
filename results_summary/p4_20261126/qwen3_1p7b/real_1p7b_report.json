@@ -1,0 +1,915 @@
+{
+  "workload_sha256": "788d5807c743ae10c84468bfc07ff9fd5726ef8cec9a1c5b2b0c4fa00e3cfc6c",
+  "rows": [
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 8,
+      "repeat": 1,
+      "arm": "bf16_full",
+      "all_tps": 874.6563137273106,
+      "all_ratio": 1.0,
+      "scored_tps": 807.8229071818668,
+      "scored_ratio": 1.0,
+      "E_R": null,
+      "phase_ms": {
+        "prefill": 18.766713547794257,
+        "normal": 9.053177255224849
+      },
+      "accuracy": {
+        "correct": 45,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 6,
+            "total": 10,
+            "truncated": 4,
+            "eos_finished": 6
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4,
+            "truncated": 1,
+            "eos_finished": 3
+          },
+          "aime2025-ii": {
+            "correct": 1,
+            "total": 6,
+            "truncated": 3,
+            "eos_finished": 3
+          },
+          "math500": {
+            "correct": 36,
+            "total": 40,
+            "truncated": 0,
+            "eos_finished": 40
+          }
+        },
+        "fraction": 0.75,
+        "cap": 16384,
+        "truncated": 8,
+        "eos_finished": 52,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "real_b8_r1/b8_bf16_full",
+      "fingerprint": "06a1073b72c076e77829329cddd4a87b88c5ce25301e3fd34de639e4abbfac9e"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 8,
+      "repeat": 1,
+      "arm": "bf16_sparse",
+      "all_tps": 808.4750029532619,
+      "all_ratio": 0.92433449603534,
+      "scored_tps": 703.7740969385098,
+      "scored_ratio": 0.8711984900176492,
+      "E_R": 6.801574803149606,
+      "phase_ms": {
+        "prefill": 25.794034905950813,
+        "draft": 5.4804076165291775,
+        "verify": 5.819053628012597,
+        "stall": 16.796837949953005
+      },
+      "accuracy": {
+        "correct": 40,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 2,
+            "total": 10,
+            "truncated": 6,
+            "eos_finished": 4
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4,
+            "truncated": 2,
+            "eos_finished": 2
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6,
+            "truncated": 4,
+            "eos_finished": 2
+          },
+          "math500": {
+            "correct": 36,
+            "total": 40,
+            "truncated": 1,
+            "eos_finished": 39
+          }
+        },
+        "fraction": 0.6666666666666666,
+        "cap": 16384,
+        "truncated": 13,
+        "eos_finished": 47,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "real_b8_r1/b8_bf16_sparse",
+      "fingerprint": "06a1073b72c076e77829329cddd4a87b88c5ce25301e3fd34de639e4abbfac9e"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 8,
+      "repeat": 1,
+      "arm": "w4_sparse",
+      "all_tps": 890.1784076733368,
+      "all_ratio": 1.0177465064876505,
+      "scored_tps": 731.828103446004,
+      "scored_ratio": 0.9059264065672825,
+      "E_R": 6.30910568019943,
+      "phase_ms": {
+        "prefill": 19.45016900365188,
+        "draft": 4.35591735422712,
+        "verify": 4.593867182226167,
+        "stall": 16.610154721712124
+      },
+      "accuracy": {
+        "correct": 43,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 7,
+            "total": 10,
+            "truncated": 3,
+            "eos_finished": 7
+          },
+          "aime2025-i": {
+            "correct": 1,
+            "total": 4,
+            "truncated": 3,
+            "eos_finished": 1
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6,
+            "truncated": 4,
+            "eos_finished": 2
+          },
+          "math500": {
+            "correct": 35,
+            "total": 40,
+            "truncated": 2,
+            "eos_finished": 38
+          }
+        },
+        "fraction": 0.7166666666666667,
+        "cap": 16384,
+        "truncated": 12,
+        "eos_finished": 48,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "postloss_20261126T021044/real_b8_r1/b8_w4_sparse",
+      "fingerprint": "2bafadeaedc147f5d94fcdaecbc011180a194308c40a6b3f48731a3417c1e9e8"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 8,
+      "repeat": 1,
+      "arm": "w4_full",
+      "all_tps": 737.3582309916682,
+      "all_ratio": 0.8430262486180972,
+      "scored_tps": 665.8029222901262,
+      "scored_ratio": 0.8241941598472555,
+      "E_R": 7.456131019036954,
+      "phase_ms": {
+        "prefill": 18.111922754309116,
+        "draft": 7.3315657946684745,
+        "verify": 7.993936419699754,
+        "stall": 13.5584111115817
+      },
+      "accuracy": {
+        "correct": 43,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 5,
+            "total": 10,
+            "truncated": 5,
+            "eos_finished": 5
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4,
+            "truncated": 2,
+            "eos_finished": 2
+          },
+          "aime2025-ii": {
+            "correct": 2,
+            "total": 6,
+            "truncated": 3,
+            "eos_finished": 3
+          },
+          "math500": {
+            "correct": 34,
+            "total": 40,
+            "truncated": 2,
+            "eos_finished": 38
+          }
+        },
+        "fraction": 0.7166666666666667,
+        "cap": 16384,
+        "truncated": 12,
+        "eos_finished": 48,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "postloss_20261126T021044/real_b8_r1/b8_w4_full",
+      "fingerprint": "2bafadeaedc147f5d94fcdaecbc011180a194308c40a6b3f48731a3417c1e9e8"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 8,
+      "repeat": 2,
+      "arm": "bf16_full",
+      "all_tps": 879.8220551365097,
+      "all_ratio": 1.0,
+      "scored_tps": 812.5939288705412,
+      "scored_ratio": 1.0,
+      "E_R": null,
+      "phase_ms": {
+        "prefill": 16.977448973012457,
+        "normal": 9.007970723803728
+      },
+      "accuracy": {
+        "correct": 45,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 6,
+            "total": 10,
+            "truncated": 4,
+            "eos_finished": 6
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4,
+            "truncated": 1,
+            "eos_finished": 3
+          },
+          "aime2025-ii": {
+            "correct": 1,
+            "total": 6,
+            "truncated": 3,
+            "eos_finished": 3
+          },
+          "math500": {
+            "correct": 36,
+            "total": 40,
+            "truncated": 0,
+            "eos_finished": 40
+          }
+        },
+        "fraction": 0.75,
+        "cap": 16384,
+        "truncated": 8,
+        "eos_finished": 52,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "real_b8_r2/b8_bf16_full",
+      "fingerprint": "1fdf5c2d35434752288b8946ce15c07a7cfbfb5a9e45354c31c0e1d2ea7fc5a5"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 8,
+      "repeat": 2,
+      "arm": "bf16_sparse",
+      "all_tps": 816.8373079332605,
+      "all_ratio": 0.9284119478074726,
+      "scored_tps": 725.3632732109874,
+      "scored_ratio": 0.8926516030204663,
+      "E_R": 6.793656826206355,
+      "phase_ms": {
+        "prefill": 18.947323664930487,
+        "draft": 5.4350012264749905,
+        "verify": 5.8297185535462654,
+        "stall": 16.55581552747574
+      },
+      "accuracy": {
+        "correct": 43,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 6,
+            "total": 10,
+            "truncated": 3,
+            "eos_finished": 7
+          },
+          "aime2025-i": {
+            "correct": 1,
+            "total": 4,
+            "truncated": 2,
+            "eos_finished": 2
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6,
+            "truncated": 6,
+            "eos_finished": 0
+          },
+          "math500": {
+            "correct": 36,
+            "total": 40,
+            "truncated": 1,
+            "eos_finished": 39
+          }
+        },
+        "fraction": 0.7166666666666667,
+        "cap": 16384,
+        "truncated": 12,
+        "eos_finished": 48,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "real_b8_r2/b8_bf16_sparse",
+      "fingerprint": "1fdf5c2d35434752288b8946ce15c07a7cfbfb5a9e45354c31c0e1d2ea7fc5a5"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 8,
+      "repeat": 2,
+      "arm": "w4_sparse",
+      "all_tps": 890.6502831654775,
+      "all_ratio": 1.0123072932370258,
+      "scored_tps": 736.7866440971702,
+      "scored_ratio": 0.9067095112576847,
+      "E_R": 6.305710827464789,
+      "phase_ms": {
+        "prefill": 18.810097636146978,
+        "draft": 4.344921916847045,
+        "verify": 4.587460676631169,
+        "stall": 16.669018055364806
+      },
+      "accuracy": {
+        "correct": 44,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 6,
+            "total": 10,
+            "truncated": 4,
+            "eos_finished": 6
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4,
+            "truncated": 2,
+            "eos_finished": 2
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6,
+            "truncated": 5,
+            "eos_finished": 1
+          },
+          "math500": {
+            "correct": 36,
+            "total": 40,
+            "truncated": 2,
+            "eos_finished": 38
+          }
+        },
+        "fraction": 0.7333333333333333,
+        "cap": 16384,
+        "truncated": 13,
+        "eos_finished": 47,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "real_b8_r2/b8_w4_sparse",
+      "fingerprint": "1fdf5c2d35434752288b8946ce15c07a7cfbfb5a9e45354c31c0e1d2ea7fc5a5"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 8,
+      "repeat": 2,
+      "arm": "w4_full",
+      "all_tps": 731.0320575241158,
+      "all_ratio": 0.8308862607572298,
+      "scored_tps": 660.0906584208452,
+      "scored_ratio": 0.8123253632208811,
+      "E_R": 7.456131019036954,
+      "phase_ms": {
+        "prefill": 24.51928317323964,
+        "draft": 7.381371697848965,
+        "verify": 7.98121327899338,
+        "stall": 13.67172010718508
+      },
+      "accuracy": {
+        "correct": 43,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 5,
+            "total": 10,
+            "truncated": 5,
+            "eos_finished": 5
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4,
+            "truncated": 2,
+            "eos_finished": 2
+          },
+          "aime2025-ii": {
+            "correct": 2,
+            "total": 6,
+            "truncated": 3,
+            "eos_finished": 3
+          },
+          "math500": {
+            "correct": 34,
+            "total": 40,
+            "truncated": 2,
+            "eos_finished": 38
+          }
+        },
+        "fraction": 0.7166666666666667,
+        "cap": 16384,
+        "truncated": 12,
+        "eos_finished": 48,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "postloss_20261126T021044/real_b8_r2/b8_w4_full",
+      "fingerprint": "d0a2afa4eca7df56c3a72272c037cba79dccc4d51ded3e05a22db9481616baf7"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 16,
+      "repeat": 1,
+      "arm": "bf16_full",
+      "all_tps": 1203.0295320231992,
+      "all_ratio": 1.0,
+      "scored_tps": 993.4455890597245,
+      "scored_ratio": 1.0,
+      "E_R": null,
+      "phase_ms": {
+        "prefill": 10.386254661543198,
+        "normal": 13.130960424590516
+      },
+      "accuracy": {
+        "correct": 41,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 4,
+            "total": 10,
+            "truncated": 6,
+            "eos_finished": 4
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4,
+            "truncated": 1,
+            "eos_finished": 3
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6,
+            "truncated": 5,
+            "eos_finished": 1
+          },
+          "math500": {
+            "correct": 35,
+            "total": 40,
+            "truncated": 1,
+            "eos_finished": 39
+          }
+        },
+        "fraction": 0.6833333333333333,
+        "cap": 16384,
+        "truncated": 13,
+        "eos_finished": 47,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "real_b16_r1/b16_bf16_full",
+      "fingerprint": "c9e556ac86c81722f5e40e0ce7be81e9b27498974d225fdb85ab5e5a397c0c2e"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 16,
+      "repeat": 1,
+      "arm": "bf16_sparse",
+      "all_tps": 1290.9828541892934,
+      "all_ratio": 1.0731098612501877,
+      "scored_tps": 932.7889632149089,
+      "scored_ratio": 0.9389431826837886,
+      "E_R": 6.766136098130841,
+      "phase_ms": {
+        "prefill": 8.853112918917429,
+        "draft": 6.137528867795423,
+        "verify": 6.492632446818064,
+        "stall": 27.13849839725804
+      },
+      "accuracy": {
+        "correct": 42,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 5,
+            "total": 10,
+            "truncated": 4,
+            "eos_finished": 6
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4,
+            "truncated": 1,
+            "eos_finished": 3
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6,
+            "truncated": 5,
+            "eos_finished": 1
+          },
+          "math500": {
+            "correct": 35,
+            "total": 40,
+            "truncated": 1,
+            "eos_finished": 39
+          }
+        },
+        "fraction": 0.7,
+        "cap": 16384,
+        "truncated": 11,
+        "eos_finished": 49,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "real_b16_r1/b16_bf16_sparse",
+      "fingerprint": "c9e556ac86c81722f5e40e0ce7be81e9b27498974d225fdb85ab5e5a397c0c2e"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 16,
+      "repeat": 1,
+      "arm": "w4_sparse",
+      "all_tps": 1340.842755382442,
+      "all_ratio": 1.1145551457306913,
+      "scored_tps": 913.7731256566312,
+      "scored_ratio": 0.9198018851958449,
+      "E_R": 6.341791428152062,
+      "phase_ms": {
+        "prefill": 10.27346310432385,
+        "draft": 5.1373834039450825,
+        "verify": 5.898093395033554,
+        "stall": 27.485568899293312
+      },
+      "accuracy": {
+        "correct": 44,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 5,
+            "total": 10,
+            "truncated": 5,
+            "eos_finished": 5
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4,
+            "truncated": 1,
+            "eos_finished": 3
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6,
+            "truncated": 3,
+            "eos_finished": 3
+          },
+          "math500": {
+            "correct": 37,
+            "total": 40,
+            "truncated": 1,
+            "eos_finished": 39
+          }
+        },
+        "fraction": 0.7333333333333333,
+        "cap": 16384,
+        "truncated": 10,
+        "eos_finished": 50,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "real_b16_r1/b16_w4_sparse",
+      "fingerprint": "c9e556ac86c81722f5e40e0ce7be81e9b27498974d225fdb85ab5e5a397c0c2e"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 16,
+      "repeat": 1,
+      "arm": "w4_full",
+      "all_tps": 960.163896596373,
+      "all_ratio": 0.7981216346215657,
+      "scored_tps": 702.020063270809,
+      "scored_ratio": 0.7066517492269067,
+      "E_R": 7.455287002321014,
+      "phase_ms": {
+        "prefill": 10.353240346532479,
+        "draft": 11.105537731372554,
+        "verify": 12.185353156890194,
+        "stall": 21.922584203745483
+      },
+      "accuracy": {
+        "correct": 42,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 5,
+            "total": 10,
+            "truncated": 5,
+            "eos_finished": 5
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4,
+            "truncated": 1,
+            "eos_finished": 3
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6,
+            "truncated": 4,
+            "eos_finished": 2
+          },
+          "math500": {
+            "correct": 35,
+            "total": 40,
+            "truncated": 2,
+            "eos_finished": 38
+          }
+        },
+        "fraction": 0.7,
+        "cap": 16384,
+        "truncated": 12,
+        "eos_finished": 48,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "postloss_20261126T021044/real_b16_r1/b16_w4_full",
+      "fingerprint": "0fdddb374938a4d068278f70370c319ac6d8836d915db5985f0dad48521f00b4"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 16,
+      "repeat": 2,
+      "arm": "bf16_full",
+      "all_tps": 1187.8252606237913,
+      "all_ratio": 1.0,
+      "scored_tps": 980.8901064597202,
+      "scored_ratio": 1.0,
+      "E_R": null,
+      "phase_ms": {
+        "prefill": 11.8365967484473,
+        "normal": 13.287587869810293
+      },
+      "accuracy": {
+        "correct": 41,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 4,
+            "total": 10,
+            "truncated": 6,
+            "eos_finished": 4
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4,
+            "truncated": 1,
+            "eos_finished": 3
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6,
+            "truncated": 5,
+            "eos_finished": 1
+          },
+          "math500": {
+            "correct": 35,
+            "total": 40,
+            "truncated": 1,
+            "eos_finished": 39
+          }
+        },
+        "fraction": 0.6833333333333333,
+        "cap": 16384,
+        "truncated": 13,
+        "eos_finished": 47,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "postloss_20261126T021044/real_b16_r2/b16_bf16_full",
+      "fingerprint": "cc56032f5530aef8de652f46857ab726ce7da9febdff8f66694896dd9ba7b304"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 16,
+      "repeat": 2,
+      "arm": "bf16_sparse",
+      "all_tps": 1272.3505869251326,
+      "all_ratio": 1.0711597312360173,
+      "scored_tps": 1008.2053775225697,
+      "scored_ratio": 1.0278474325339433,
+      "E_R": 6.800303826926392,
+      "phase_ms": {
+        "prefill": 13.336129443461386,
+        "draft": 6.2897265125358235,
+        "verify": 6.485677488473156,
+        "stall": 27.166094837578292
+      },
+      "accuracy": {
+        "correct": 42,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 5,
+            "total": 10,
+            "truncated": 4,
+            "eos_finished": 6
+          },
+          "aime2025-i": {
+            "correct": 0,
+            "total": 4,
+            "truncated": 1,
+            "eos_finished": 3
+          },
+          "aime2025-ii": {
+            "correct": 1,
+            "total": 6,
+            "truncated": 3,
+            "eos_finished": 3
+          },
+          "math500": {
+            "correct": 36,
+            "total": 40,
+            "truncated": 1,
+            "eos_finished": 39
+          }
+        },
+        "fraction": 0.7,
+        "cap": 16384,
+        "truncated": 9,
+        "eos_finished": 51,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "postloss_20261126T021044/real_b16_r2/b16_bf16_sparse",
+      "fingerprint": "cc56032f5530aef8de652f46857ab726ce7da9febdff8f66694896dd9ba7b304"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 16,
+      "repeat": 2,
+      "arm": "w4_sparse",
+      "all_tps": 1380.1082342954976,
+      "all_ratio": 1.1618781651189403,
+      "scored_tps": 1059.9444927235966,
+      "scored_ratio": 1.0805945393304084,
+      "E_R": 6.309970364098222,
+      "phase_ms": {
+        "prefill": 12.443208733691637,
+        "draft": 5.013007541765932,
+        "verify": 5.273955095650835,
+        "stall": 26.45181122832915
+      },
+      "accuracy": {
+        "correct": 41,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 4,
+            "total": 10,
+            "truncated": 6,
+            "eos_finished": 4
+          },
+          "aime2025-i": {
+            "correct": 1,
+            "total": 4,
+            "truncated": 2,
+            "eos_finished": 2
+          },
+          "aime2025-ii": {
+            "correct": 2,
+            "total": 6,
+            "truncated": 2,
+            "eos_finished": 4
+          },
+          "math500": {
+            "correct": 34,
+            "total": 40,
+            "truncated": 1,
+            "eos_finished": 39
+          }
+        },
+        "fraction": 0.6833333333333333,
+        "cap": 16384,
+        "truncated": 11,
+        "eos_finished": 49,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "postloss_20261126T021044/real_b16_r2/b16_w4_sparse",
+      "fingerprint": "cc56032f5530aef8de652f46857ab726ce7da9febdff8f66694896dd9ba7b304"
+    },
+    {
+      "model": "Qwen/Qwen3-1.7B",
+      "batch": 16,
+      "repeat": 2,
+      "arm": "w4_full",
+      "all_tps": 966.5890826632499,
+      "all_ratio": 0.8137468655580212,
+      "scored_tps": 706.7178128375081,
+      "scored_ratio": 0.7204862279508873,
+      "E_R": 7.455287002321014,
+      "phase_ms": {
+        "prefill": 8.038803060711798,
+        "draft": 11.056473090935587,
+        "verify": 12.1975840523126,
+        "stall": 21.73080303189271
+      },
+      "accuracy": {
+        "correct": 42,
+        "total": 60,
+        "by_dataset": {
+          "aime2024": {
+            "correct": 5,
+            "total": 10,
+            "truncated": 5,
+            "eos_finished": 5
+          },
+          "aime2025-i": {
+            "correct": 2,
+            "total": 4,
+            "truncated": 1,
+            "eos_finished": 3
+          },
+          "aime2025-ii": {
+            "correct": 0,
+            "total": 6,
+            "truncated": 4,
+            "eos_finished": 2
+          },
+          "math500": {
+            "correct": 35,
+            "total": 40,
+            "truncated": 2,
+            "eos_finished": 38
+          }
+        },
+        "fraction": 0.7,
+        "cap": 16384,
+        "truncated": 12,
+        "eos_finished": 48,
+        "scope": "Accuracy under the declared output cap; truncation-limited, report truncation counts"
+      },
+      "source": "postloss_20261126T021044/real_b16_r2/b16_w4_full",
+      "fingerprint": "cc56032f5530aef8de652f46857ab726ce7da9febdff8f66694896dd9ba7b304"
+    }
+  ],
+  "oracles": [
+    {
+      "arm": "w4_sparse",
+      "batch": 8,
+      "status": "PASS",
+      "plan": "ca0d482680e26a6f5f3d0eadc7ff909432b2c1a39c9fdf6b8ea9e42b244d6bb4",
+      "logit_rows": 16971,
+      "probability_entries": 2578505856,
+      "accepted_proposals": 3710,
+      "bonuses": 387,
+      "corrections": 181,
+      "request_rounds": 568,
+      "observations": 60
+    },
+    {
+      "arm": "w4_sparse",
+      "batch": 16,
+      "status": "PASS",
+      "plan": "ca0d482680e26a6f5f3d0eadc7ff909432b2c1a39c9fdf6b8ea9e42b244d6bb4",
+      "logit_rows": 18175,
+      "probability_entries": 2761436800,
+      "accepted_proposals": 3836,
+      "bonuses": 402,
+      "corrections": 190,
+      "request_rounds": 592,
+      "observations": 60
+    },
+    {
+      "arm": "w4_full",
+      "batch": 8,
+      "status": "PASS",
+      "plan": "66e9feba45acc87070dfd324b4aeb96707d515a1cec126d709329291254649e7",
+      "logit_rows": 16453,
+      "probability_entries": 2499803008,
+      "accepted_proposals": 3645,
+      "bonuses": 383,
+      "corrections": 169,
+      "request_rounds": 552,
+      "observations": 60
+    },
+    {
+      "arm": "w4_full",
+      "batch": 16,
+      "status": "PASS",
+      "plan": "66e9feba45acc87070dfd324b4aeb96707d515a1cec126d709329291254649e7",
+      "logit_rows": 18248,
+      "probability_entries": 2772528128,
+      "accepted_proposals": 3837,
+      "bonuses": 398,
+      "corrections": 194,
+      "request_rounds": 592,
+      "observations": 60
+    }
+  ]
+}
