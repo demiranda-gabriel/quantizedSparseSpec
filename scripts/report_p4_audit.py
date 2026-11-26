@@ -17,14 +17,15 @@ def supports(path):
     return [(ids[i:j],values[i:j]) for i,j in zip(ptr[:-1],ptr[1:])]
 
 
-def summarize(root, arm, cap):
+def summarize(root, arm, cap, budget, source_name):
     plan=read(root/'plan.json')
     result=read(root/'result.json')
     source=plan['native_plan']
     key=plan['fingerprint']
     check(key==hashlib.sha256(json.dumps({k:v for k,v in plan.items() if k!='fingerprint'},sort_keys=True).encode()).hexdigest(),root)
     check((root/'DONE').is_file() and result['complete'] and result['status']=='DIAGNOSTIC_COMPLETE'
-          and not result['unsealed_attempts'] and result['fingerprint']==key and plan['arm']==arm
+          and not result['unsealed_attempts'] and result['fingerprint']==key and plan['arm']==arm and source['config']['budget']==budget
+          and Path(plan['source_run']).resolve()==(ROOT.parent/'P4'/source_name).resolve()
           and source['config']['diagnostic_cap']==cap and plan['overhead']==source['overhead']
           and plan['steps']==result['sampled_steps']==32 and result['strata_counts']==[8]*4,root)
     metrics={k:[] for k in ('normal_matched','normal_single')}
@@ -69,7 +70,7 @@ def summarize(root, arm, cap):
               np.isclose(producer['TV']['mean'],entry['tv_mean'],rtol=1e-12,atol=0)
               and producer['TV']['max']==entry['tv_max'],root)
         summary[kind]=entry
-    return dict(cap=cap,arm=arm,batch=8,k=4,steps=len(cases),counts_by_stratum=result['strata_counts'],
+    return dict(cap=cap,arm=arm,sparse_budget=budget if arm=='w4_sparse' else None,batch=8,k=4,steps=len(cases),counts_by_stratum=result['strata_counts'],
                 observed_prefix_range=[min(contexts),max(contexts)],observations=len(identities),phases=sorted(phases),
                 stored_bytes=result['actual_size']['total_file_bytes'],comparisons=summary,
                 source=plan['source_run'],source_plan=source['fingerprint'],audit_plan=key)
@@ -77,31 +78,36 @@ def summarize(root, arm, cap):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--skip-8192',help='Measured resource reason for omitting optional cap')
+    parser.add_argument('--skip-five-percent',help='Measured resource reason for omitting the optional 5% sparse comparison')
     args=parser.parse_args()
     rows=[]
     lines=['# Qwen3-8B held-state probability audit','',
            'Batch 8, stride 4, BF16 target and KV, and W4 draft weights. Each sampled VERIFY call supplies 40 probability rows from eight requests and five query positions. Both NORMAL comparisons use the same target weights, token IDs and causal KV pages as that VERIFY call. NORMAL(5) processes the five positions together. NORMAL(1) processes each position individually on the VERIFY-built cache.','',
            '| Cap | Draft | VERIFY steps | Comparison | Rows | Bitwise matches | Differing | Differing fraction | Mean TV | Largest TV |',
            '|---:|---|---:|---|---:|---:|---:|---:|---:|---:|']
-    for cap in ((4096,) if args.skip_8192 else (4096,8192)):
-        for arm in ('w4_sparse','w4_full'):
-            row=summarize(ROOT/f'audit_{cap}_{arm}',arm,cap)
-            rows.append(row)
-            for kind,m in row['comparisons'].items():
-                lines.append(table_row([cap,arm,row['steps'],'NORMAL(5)' if kind=='normal_matched' else 'NORMAL(1)',
-                                        m['rows'],m['matches'],m['differing'],f"{m['differing_fraction']:.6f}",
-                                        f"{m['tv_mean']:.9f}",f"{m['tv_max']:.9f}"]))
+    cap=4096
+    configurations=[('audit_4096_w4_sparse20','w4_sparse',.20,'instr20_4096_b8_r1','W4 sparse 20%'),
+                    ('audit_4096_w4_full','w4_full',.05,'instr_4096_b8_r1','W4 full')]
+    if not args.skip_five_percent:
+        configurations.append(('audit_4096_w4_sparse','w4_sparse',.05,'instr_4096_b8_r1','W4 sparse 5%'))
+    for directory,arm,budget,source_name,label in configurations:
+        row=summarize(ROOT/directory,arm,cap,budget,source_name)
+        row['label']=label
+        rows.append(row)
+        for kind,m in row['comparisons'].items():
+            lines.append(table_row([cap,label,row['steps'],'NORMAL(5)' if kind=='normal_matched' else 'NORMAL(1)',
+                                    m['rows'],m['matches'],m['differing'],f"{m['differing_fraction']:.6f}",
+                                    f"{m['tv_mean']:.9f}",f"{m['tv_max']:.9f}"]))
     lines+=['','Matches compare the full warped FP32 sampling distribution bitwise. TV is half the sum of the absolute probability differences over the vocabulary, including rows with zero difference. Counts and TV were recomputed from saved probability supports.','',
             'Each cap and arm sampled the first eight distinct live VERIFY steps in each of four source-derived median-prefix quartiles. The diagnostic used staged rows, the parallel CDF and folded STALL. It captured VERIFY before folded STALL consumed its output and checked the held KV byte-for-byte after restoring the query suffix. The raw logits and probability supports were saved for all 32 steps. The first step also has a reconstructible KV journal. Each cap and arm had a 19 GB limit including scratch.','',
             '| Cap | Draft | Sampled prefix range | Distinct request IDs | KV buffer phases | Stored GB |','|---:|---|---|---:|---|---:|']
     for r in rows:
-        lines.append(table_row([r['cap'],r['arm'],'–'.join(map(str,r['observed_prefix_range'])),r['observations'],
+        lines.append(table_row([r['cap'],r['label'],'–'.join(map(str,r['observed_prefix_range'])),r['observations'],
                                 ', '.join(map(str,r['phases'])),r['stored_bytes']/1e9]))
     scope='These comparisons describe target execution on sampled live VERIFY-built states. Rows within a step are correlated. The sample does not certify trajectory replay, a rebuilt NORMAL-only cache, Hugging Face equivalence or end-to-end generation exactness.'
     lines+=['',scope]
-    if args.skip_8192:lines+=['',args.skip_8192]
-    save('audit_report',dict(rows=rows,scope=scope,optional_cap_omission=args.skip_8192),lines)
+    if args.skip_five_percent:lines+=['',args.skip_five_percent]
+    save('audit_report',dict(rows=rows,scope=scope,optional_5pct_omission=args.skip_five_percent),lines)
 
 
 if __name__=='__main__':main()
