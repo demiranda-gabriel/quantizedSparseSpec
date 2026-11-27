@@ -118,6 +118,26 @@ def base_control(name, result, runs, spans):
     return base_name, base, overlap
 
 
+def short_cap_results(rows):
+    groups = defaultdict(list)
+    for row in rows:
+        if row['run'].startswith('short_'):
+            run = row['run'].rsplit('_', 1)[0]
+            groups[run].append(row)
+    results = []
+    for run, group in sorted(groups.items()):
+        expected = {('bf16_full', 4), ('w4_full', 4), ('w4_full', 6), ('w4_sparse', 4), ('w4_sparse', 6)}
+        if {(row['setting'], row['k']) for row in group} != expected or len(group) != 5:
+            raise ValueError(f'Incomplete short-cap comparison {run}')
+        fastest = max(group, key=lambda row: row['all_slot_tokens_per_second'])
+        scored = max(group, key=lambda row: row['scored_tokens_per_second'])
+        results.append(dict(group=run, batch=scored['batch'], cap=scored['cap'],
+                            all_slot_winner=fastest['run'], all_slot_ratio_to_base=fastest['all_slot_ratio_to_base'],
+                            scored_winner=scored['run'], scored_ratio_to_base=scored['scored_ratio_to_base'],
+                            scored_winner_truncations=scored['truncations'], scored_requests=scored['scored_requests']))
+    return results
+
+
 def make_report(root):
     runs = measured(root)
     spans = allocations(root)
@@ -177,8 +197,8 @@ def make_report(root):
         controls='Controls match model, workload, cap, batch, target bytes, KV capacity, GPU memory and resource charge. Overlap is for successful HQ allocations. Separate references are explicitly labeled.',
         validation='Token equality includes every scored and filler observation, token sequence and finish reason. CPU and held-state columns measure the named independent companion. Historical timing-only workers did not retain their own sampled distributions. Sparse native top-k has nonunique order and tie membership.',
         gate='5% held-out scored-throughput gate not demonstrated. Variable draft length and draft-type switching deferred.',
-        fixed_settings='8B sparse 20% uses k6 at B4 and B8. At B16 k4 leads scored throughput and k6 leads all-slot throughput. For 1.7B, sparse 5% k4 is near break-even at B8; B16 scored speedups were 1.059x and 1.031x.',
-        audits=paired_audits, rows=rows)
+        fixed_settings='8B sparse 20% favors k6 at B4 cap 16384 and B8 caps 4096 and 8192. At B16 cap 4096 k4 leads scored throughput and k6 leads all-slot throughput. For 1.7B, sparse 5% k4 is near break-even at B8; B16 scored speedups were 1.059x and 1.031x.',
+        audits=paired_audits, short_cap=short_cap_results(rows), rows=rows)
 
 
 def markdown(report):
@@ -205,6 +225,13 @@ def markdown(report):
         budget='5% ↔ 20%' if r['budget_policy'] else '—' if r['budget'] is None else f"{r['budget']:.0%}"
         base=r['base_run']+(' (separate)' if r['base_reference']=='separate' else '')
         lines.append(f"| {r['model']} | {r['batch']} | {r['cap']} | {r['run']} | {r['setting']} | {budget} | {r['k']} | {r['all_slot_tokens_per_second']:.2f} | {r['scored_tokens_per_second']:.2f} | {base} | {r['all_slot_ratio_to_base']:.3f} | {r['scored_ratio_to_base']:.3f} | {er} | {r['truncations']} | {r['correct']}/{r['scored_requests']} | {r['token_equality']['status']} | {cpu} | {held} |")
+    if report['short_cap']:
+        lines += ['', '## Short output cap at high batch', '',
+                  'The same 60 math observations ran with at most 1,024 output tokens. The cap tests short generation on this workload. Many problems ordinarily require longer answers.', '',
+                  '| Group | All-slot winner | All/base | Scored winner | Scored/base | Scored-winner capped |',
+                  '|---|---|---:|---|---:|---:|']
+        for g in report['short_cap']:
+            lines.append(f"| {g['group']} | {g['all_slot_winner']} | {g['all_slot_ratio_to_base']:.3f} | {g['scored_winner']} | {g['scored_ratio_to_base']:.3f} | {g['scored_winner_truncations']}/{g['scored_requests']} |")
     lines+=['','Run identifiers and content digests in the JSON identify sources independently of their storage location.']
     return '\n'.join(lines)+'\n'
 

@@ -26,3 +26,19 @@ def test_control_uses_actual_overlap_and_identical_memory():
 
 def test_base_token_equality_requires_identical_graph_geometry():
     assert identity(result('bf16_full',4))!=identity(result('bf16_full',8))
+
+
+def test_short_cap_separates_scored_and_all_slot_winners():
+    import pytest
+    from scripts.report_p5 import short_cap_results
+
+    settings=[('base','bf16_full',4,100,90),('fullk4','w4_full',4,110,91),
+              ('fullk6','w4_full',6,108,98),('s20k4','w4_sparse',4,118,92),
+              ('s20k6','w4_sparse',6,116,96)]
+    rows=[dict(run='short_b32_c1024_r1_'+name,setting=arm,k=k,batch=32,cap=1024,
+               all_slot_tokens_per_second=a,scored_tokens_per_second=s,all_slot_ratio_to_base=a/100,
+               scored_ratio_to_base=s/90,truncations=50,scored_requests=60) for name,arm,k,a,s in settings]
+    group,=short_cap_results(rows)
+    assert group['all_slot_winner']==rows[3]['run'] and group['scored_winner']==rows[2]['run']
+    with pytest.raises(ValueError,match='Incomplete short-cap'):
+        short_cap_results(rows[:-1])
