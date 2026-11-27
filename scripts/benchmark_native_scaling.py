@@ -30,7 +30,7 @@ def make_plan(a):
     if not set(schedulers)<={'greedy','naive'}:raise ValueError('Schedulers must be greedy or naive')
     if min(batches+contexts)<=0 or max(batches)>64:raise ValueError('Positive grid with b<=64 required')
     if not 0<a.mem_fraction<1 or not 16<=a.decode_tokens<=512 or not 1<=a.warmup_tokens<=128:raise ValueError('Invalid measurement sizes/fraction')
-    if a.k not in (2,3,4,6,8,12):raise ValueError('Unsupported native draft length')
+    if a.k not in (2,3,4,5,6,7,8,12):raise ValueError('Unsupported native draft length')
     capacity=(512*1024,512*1024) if a.index_capacity=='512k' else (128*1024,256*1024)
     nominal=float(a.model.rsplit('-',1)[-1][:-1])*1e9*2
     cfg=dict(model=a.model,model_revision=revision,shape=shape,nominal_model_bytes=nominal,
