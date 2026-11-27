@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 from qspec.real_native import RealNativeEngine
-from qspec.real_modes import ModeEngine
+from qspec.real_modes import ModeEngine, alternating_budget
 from qspec.real_native_sampling import NativeRealSampler
 from qspec.real_modes_sampling import ModeSampler
 from qspec.real_profile import ComponentProfile
@@ -151,3 +151,10 @@ def test_profile_selection_measures_topk_and_index_write_without_changing_grids(
     assert row['components']['selection_topk']['cuda_stream_seconds']==.001
     assert row['components']['selection_index_write']['cuda_stream_seconds']==.001
     assert row['components']['selection_guards']['calls']==1
+
+
+def test_forced_budget_choices_are_per_request_and_staggered_by_slot():
+    assert [alternating_budget(0, i) for i in range(4)] == [.05, .20, .05, .20]
+    assert [alternating_budget(1, i) for i in range(4)] == [.20, .05, .20, .05]
+    # Slot zero refills as the request in slot one enters its third selection.
+    assert (alternating_budget(0, 0), alternating_budget(1, 2)) == (.05, .20)
