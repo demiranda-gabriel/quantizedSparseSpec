@@ -77,7 +77,7 @@ class LiveDiagnostic:
         from serve.scheduler.spec_scheduler import SpecScheduler
         torch.cuda.synchronize();self.ordinal+=1
         meta,tensors=engine._diag_inputs;pool=engine.kv_pool;group=list(engine.scheduler.active_requests);B=engine.batch;Q=engine.k+1
-        if B not in (4,8,16) or len(group)!=B:raise ValueError('Held-state diagnostic requires a complete supported batch')
+        if B not in (4,8,16,32) or len(group)!=B:raise ValueError('Held-state diagnostic requires a complete supported batch')
         ids=tensors['token_ids'].cpu().tolist();past=list(map(int,meta['pos_offsets']));full=[list(r.kv_cache_ptr.indices) for r in group]
         if len(ids)!=B*Q or any(len(p)!=n+Q for p,n in zip(full,past)):raise ValueError('Actual VERIFY input/cache extents differ')
         pages=[p for row in full for p in row]
