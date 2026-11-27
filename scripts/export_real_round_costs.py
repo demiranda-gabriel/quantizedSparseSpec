@@ -18,8 +18,10 @@ def export(unit, destination):
             e=json.loads(line)['entry']
             entries[e['observation_id']]=(e['slot'],e['problem_id'],e['scored'],len(e['prompt_token_ids']))
     draft_cols=[f'batch_draft_{i+1}_ms' for i in range(k)]
+    policy_cols=(['round_index','draft_budget_ratio','next_budget_ratio','next_loading_tokens','next_selected_tokens']
+                 if result['configuration'].get('budget_policy') else [])
     header=['batch_round','slot','observation_id','problem_id','scored','before_output','prefix_kv_tokens',
-            'proposed','accepted','appended','first_reject','terminal',*draft_cols,'batch_verify_ms','batch_bookkeeping_ms']
+            'proposed','accepted','appended','first_reject','terminal',*draft_cols,'batch_verify_ms','batch_bookkeeping_ms',*policy_cols]
     temporary=destination.with_suffix('.tmp')
     phases=['draft']*k+['verify','stall']
     pending=[];groups=0
@@ -43,7 +45,7 @@ def export(unit, destination):
                     or event['kv_before']!=step['contexts'][slot] or event['kv_before']!=prefix+k+1):
                     raise ValueError(f'Round {groups}, slot {slot}: inconsistent row identity or context')
                 writer.writerow([groups,slot,ident,problem,int(scored),event['before_output'],prefix,k,event['accepted'],
-                                 event['appended'],event['first_reject'],event['terminal'],*times])
+                                 event['appended'],event['first_reject'],event['terminal'],*times,*[event[col] for col in policy_cols]])
             groups+=1
             pending=[]
         if pending or next(events,None) is not None or groups*batch!=result['round_count']:
