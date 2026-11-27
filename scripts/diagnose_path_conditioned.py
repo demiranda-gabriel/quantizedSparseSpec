@@ -15,11 +15,14 @@ SOURCE=Path(__file__).resolve().parents[1]
 
 
 def make_plan(run,arm,steps,optimized=False):
-    source=json.loads((run/'plan.json').read_text());cfg=source['config'];name='b8_'+arm
+    source=json.loads((run/'plan.json').read_text());cfg=source['config']
+    switching=cfg.get('budget_policy')=='alternate_5_20_by_request_round'
+    batch=4 if switching else 8
+    name=f'b{batch}_{arm}'
     if fp({k:v for k,v in source.items() if k!='fingerprint'})!=source['fingerprint']:raise ValueError('Corrupt diagnostic source')
     result=json.loads((run/name/'result.json').read_text())
     if result['status']!='measured' or result['fingerprint']!=source['fingerprint'] or result['unit']['mode']!='pillar':raise ValueError('Require completed native sparse B8 source')
-    if result['unit']['batch']!=8 or result['unit']['arm']!=arm:raise ValueError('Wrong source arm')
+    if result['unit']['batch']!=batch or result['unit']['arm']!=arm:raise ValueError('Wrong source arm')
     rows=[json.loads(l) for l in (run/name/'iterations.jsonl').read_text().splitlines() if l]
     workload=json.loads(Path(cfg['workload_path']).read_text())
     if digest(cfg['workload_path'])!=cfg['workload_sha256']:raise ValueError('Changed diagnostic workload')
@@ -40,7 +43,7 @@ def make_plan(run,arm,steps,optimized=False):
                 or result['configuration']!=cfg or result['unit'] not in source['units']
                 or not result['target_weights_unchanged'] or result['integration_gate']['status']!='PASS'
                 or result['q_sentinel']['status']!='PASS' or result['trace_rows']!=result['output_tokens']
-                or result['completed_scored']!=60 or not (run/'DONE').is_file()):
+                or result['completed_scored']!=len(workload['entries']) or not (run/'DONE').is_file()):
             raise ValueError('Require a completed, instrumented optimized Qwen3-8B W4 source')
         if arm=='w4_full' and (result['draft_attention']['draft_attention']!='full_kv_indices' or result['selection_checks']):
             raise ValueError('Source full-attention identity differs')

@@ -79,7 +79,8 @@ def main():
         state['gate']=integration_preflight(model,kv_pool,batch=unit['batch'],k=unit['k'],vocab=cfg['shape']['vocab_size'],seed=20261124,cache_mode='pillar_full_draft' if full_draft else unit['mode'])
         engine=ModeEngine(model,kv_pool,workload,unit['arm'],unit['batch'],unit['k'],kwargs,cfg['arm_seconds'],
             selection_sink=None if cfg['timing_only'] else lambda event:atomic_json(a.out/'selection_progress.json',event),
-            timing_only=cfg['timing_only'],profile_components=cfg['profile_components'],**plan['overhead']);state['engine']=engine
+            timing_only=cfg['timing_only'],profile_components=cfg['profile_components'],
+            alternate_budget=bool(cfg.get('budget_policy')),**plan['overhead']);state['engine']=engine
         engine.run();return engine.completed
     native.run_base_scheduler=run;native.run_spec_scheduler=run
     def timeout(*ignored):raise TimeoutError('Allocation interruption; partial arm cannot publish primary metrics')
@@ -165,6 +166,8 @@ def main():
     result['draft_attention']=(None if unit['arm']=='bf16_full' else draft_attention if full_draft else
         dict(draft_attention='sparse_pillar_selection',budget_ratio=cfg['budget'],min_budget=cfg['min_budget']))
     result['capacity_check']=state['capacity'];result['cap_label']='cap '+str(workload['sampling']['max_new_tokens'])
+    if cfg.get('budget_policy'):
+        result['draft_attention']['budget_policy']=cfg['budget_policy']
     result['throughput_evidence']='diagnostic_profile_only' if cfg['profile_components'] else ('candidate_pending_seeded_parity' if cfg['timing_only'] else 'instrumented')
     result['q_sentinel']['policy']='DISABLED in timing-only mode' if cfg['timing_only'] else result['q_sentinel']['policy']
     atomic_json(a.out/'profile.json',engine.profile_summary)

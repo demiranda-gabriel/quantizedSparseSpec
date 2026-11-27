@@ -57,6 +57,9 @@ def make_plan(a,out):
     shape={key:config[key] for key in ('num_hidden_layers','num_key_value_heads','num_attention_heads','head_dim','vocab_size','hidden_size','intermediate_size','max_position_embeddings')}
     score_tile_guard(shape,[a.k]);gate=native_gate(a.native_gate,shape,a.k,PROJECT)
     arms=parse_arms(a.arms)
+    alternate_budget=getattr(a,'alternate_budget',False)
+    if alternate_budget and (not set(arms)<=set(SPARSE_ARMS) or a.budget_ratio!=.20):
+        raise ValueError('Forced 5%/20% alternation requires sparse arms and --budget-ratio .20')
     batches=sorted(set(map(int,a.batches.split(','))))
     if not batches or any(b not in (4,8,16,32) or b>len(workload['entries']) for b in batches):raise ValueError('Real batches4/8/16/32 require enough scored observations')
     if not 0<a.mem_fraction<1 or not 300<=a.arm_seconds<=2300:raise ValueError('Invalid memory fraction or arm budget')
@@ -84,6 +87,7 @@ def make_plan(a,out):
         correctness='Actual-q sentinel and per-emitted-token target support recorded; independent dense teacher-forced gate required before target-law claim')
     # Default arms keep the original config keys; additions are recorded only when used.
     if arms!=DEFAULT_ARMS:cfg['arms']=list(arms)
+    if alternate_budget:cfg['budget_policy']='alternate_5_20_by_request_round'
     if 'w4_full' in arms:cfg['w4_full_draft']=FULL_DRAFT_POLICY
     names=['scripts/benchmark_real_8b.py','qspec/full_draft_cache.py','scripts/real_8b_worker.py','qspec/real_workload_8b.py','qspec/w4_manifest_versions.py','qspec/marlin_reference_v4.py','scripts/benchmark_aligned_real_modes.py','scripts/aligned_real_modes_worker.py','qspec/real_modes.py',
         'qspec/real_modes_sampling.py','qspec/real_modes_selection.py','qspec/real_profile.py','scripts/benchmark_aligned_real.py','scripts/aligned_real_worker.py','qspec/real_native.py','qspec/real_native_sampling.py',
@@ -155,6 +159,7 @@ def main():
     p.add_argument('--batches',default='8,16');p.add_argument('--k',type=int)
     p.add_argument('--arms',default=','.join(DEFAULT_ARMS),help='Comma list from '+','.join(ARMS)+'; w4_full = W4 draft weights with full-context draft attention')
     p.add_argument('--budget-ratio',type=float,default=.05,help='Sparse-arm attention budget fraction (native budget_ratio); recorded as config.budget')
+    p.add_argument('--alternate-budget',action='store_true',help='Alternate 5%% and 20%% per request after each verified round, staggered by slot')
     p.add_argument('--min-budget',type=int,default=128,help='Sparse-arm minimum token budget (native num_min_budget); recorded as config.min_budget')
     p.add_argument('--mem-fraction',type=float,default=.85);p.add_argument('--reserve-gib',type=float,default=5.)
     p.add_argument('--arm-seconds',type=int,default=1800);p.add_argument('--max-seconds',type=int,default=2700)

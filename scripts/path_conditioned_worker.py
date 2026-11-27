@@ -71,7 +71,8 @@ def run(plan,out,attempt,max_seconds):
         target=sum(m.__class__.__name__=='PackedDraftLinear' for m in model.target.model.modules())
         draft=sum(m.__class__.__name__=='PackedDraftLinear' for m in model.draft.model.modules())
         if target or draft!=(4*cfg['shape']['num_hidden_layers'] if plan['arm'] in ('w4_sparse','w4_full') else 0):raise ValueError('Live packed weight roles differ')
-        engine=DiagnosticEngine(model,pool,workload,plan['arm'],8,unit['k'],kwargs,max_seconds,timing_only=False,profile_components=False,**optimized)
+        engine=DiagnosticEngine(model,pool,workload,plan['arm'],unit['batch'],unit['k'],kwargs,max_seconds,timing_only=False,
+                                profile_components=False,alternate_budget=bool(cfg.get('budget_policy')),**optimized)
         state['engine']=engine;engine.run()
         raise Complete()
     native.run_spec_scheduler=controlled
@@ -79,8 +80,8 @@ def run(plan,out,attempt,max_seconds):
                  if optimized else cfg['shape']['max_position_embeddings'])
     error=None;storage=False;timed=False
     try:
-        native.run_inference([],model_name=cfg['model'],max_batch_size=8,tp_ranks=1,mem_fraction=cfg['mem_fraction'],
-            cuda_graph=True,async_cpu=True,kv_cache='pillar',admit_policy='oracle',batch_policy='naive',chunk_size=32,
+        native.run_inference([],model_name=cfg['model'],max_batch_size=unit['batch'],tp_ranks=1,mem_fraction=cfg['mem_fraction'],
+            cuda_graph=True,async_cpu=True,kv_cache='pillar',admit_policy='oracle',batch_policy='naive',chunk_size=cfg['prefill_query_cap']//unit['batch'],
             clip_length=clip_length,dtype='bfloat16',spec_stride=unit['k'],budget_ratio=cfg['budget'],num_min_budget=cfg['min_budget'],
             temperature=cfg['sampling']['temperature'],result_dir=None,draft_weight_manifest=cfg['draft_manifest'],
             draft_weight_mode='w4' if plan['arm'] in ('w4_sparse','w4_full') else 'bf16_control',draft_reserve_bytes=unit['reserve_bytes'])
@@ -112,7 +113,8 @@ def main():
         if digest(n)!=sha:raise ValueError('Changed diagnostic input:'+n)
     cfg=plan['native_plan']['config']
     for n,sha in plan['native_plan']['source_hashes'].items():
-        if fingerprint((PROJECT/'code'/n).read_text())!=sha:raise ValueError('Changed producer source:'+n)
+        producer=Path(__file__).resolve().parents[1] if cfg.get('budget_policy') else PROJECT/'code'
+        if fingerprint((producer/n).read_text())!=sha:raise ValueError('Changed producer source:'+n)
         if plan.get('overhead') and n.startswith('qspec/') and fingerprint((Path(__file__).resolve().parents[1]/n).read_text())!=sha:
             raise ValueError('Live engine differs from source producer:'+n)
     import serve.run as native

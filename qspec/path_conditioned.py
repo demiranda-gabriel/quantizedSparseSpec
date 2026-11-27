@@ -77,7 +77,7 @@ class LiveDiagnostic:
         from serve.scheduler.spec_scheduler import SpecScheduler
         torch.cuda.synchronize();self.ordinal+=1
         meta,tensors=engine._diag_inputs;pool=engine.kv_pool;group=list(engine.scheduler.active_requests);B=engine.batch;Q=engine.k+1
-        if B!=8 or len(group)!=B:raise ValueError('Held-state diagnostic requires eight live rows')
+        if B not in (4,8) or len(group)!=B:raise ValueError('Held-state diagnostic requires a complete batch of four or eight rows')
         ids=tensors['token_ids'].cpu().tolist();past=list(map(int,meta['pos_offsets']));full=[list(r.kv_cache_ptr.indices) for r in group]
         if len(ids)!=B*Q or any(len(p)!=n+Q for p,n in zip(full,past)):raise ValueError('Actual VERIFY input/cache extents differ')
         pages=[p for row in full for p in row]
@@ -86,6 +86,10 @@ class LiveDiagnostic:
         histories=[list(r.token_ids[:n]) for r,n in zip(group,past)]
         if any(t<0 or t>=engine.model.target.model.config.vocab_size for row in histories for t in row):raise ValueError('Unresolved actual prefix token')
         scene=dict(ids=[r.real_entry['observation_id'] for r in group],past=past,history_ids=histories,query_ids=ids,phase=engine._diag_phase)
+        if getattr(engine,'alternate_budget',False):
+            scene['draft_budget_ratio']=[r.real_draft_budget for r in group]
+            scene['round_index']=[r.real_round_index for r in group]
+            scene['slot']=[r.real_entry['slot'] for r in group]
         key=hashlib.sha256(json.dumps(scene,sort_keys=True).encode()).hexdigest()
         if key in self.seen:return
         b=self.bucket(past)
