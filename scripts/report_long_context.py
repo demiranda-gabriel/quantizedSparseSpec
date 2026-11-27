@@ -1,5 +1,4 @@
 """Report matched P5 batch-four cohorts and export the instrumented round ledger."""
-import csv
 import json
 import statistics
 from pathlib import Path
@@ -36,6 +35,8 @@ def wall_phases(unit):
 
 
 def main():
+    from check_real_modes_parity import compare
+
     workload=read(ROOT/'workload/workload.json')
     rows=[];baseline={};identity=None
     for run in RUNS:
@@ -81,6 +82,18 @@ def main():
     for r in rows:
         if not r['timing_only']:
             lines.append(r['arm']+' mean host wall time in milliseconds: '+', '.join(f'{k} {v:.3f}' for k,v in r['phase_wall_ms'].items())+'.')
+    lines+=['','## Seeded replay','']
+    for r in rows:
+        if r['timing_only'] and r['cap']==16384 and (r['arm']=='bf16_full' or r['sparse_fraction']==.20 and r['arm']=='w4_sparse'):
+            arm=r['arm']
+            reference=ROOT/name((16384,1,arm,.20,False))/('b4_'+arm)
+            try:
+                replay=compare(reference,ROOT/r['source']/('b4_'+arm))
+            except ValueError as exc:
+                replay=dict(status='FAIL',error=str(exc))
+            r['seeded_replay']=replay
+            lines.append(f"{arm} repeat {r['repeat']} {replay['status']}. "+replay.get('error',''))
+    lines.append('Only the two instrumented configurations have a cap-matched replay. Throughput is an engine measurement. The independent HF teacher check remains unresolved.')
     lines+=['','The file `instrumented_rounds.csv.gz` contains one row per request-round. Prefix length counts cached tokens immediately before the first DRAFT step. The four draft durations, VERIFY and bookkeeping are batch-level host wall intervals, shared across four rows. Folded bookkeeping includes waiting for VERIFY. Group by batch_round before summing elapsed time. The scored flag distinguishes filler rows.','',
             '## Cap comparison','']
     for arm in ('w4_full','w4_sparse'):
