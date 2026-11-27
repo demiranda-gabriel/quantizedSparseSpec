@@ -43,7 +43,7 @@ def run_child(plan,unit,out,rounds,ordered,canonical):
                 for slot,r in enumerate(active):
                     ptr=r.kv_cache_ptr
                     n=ptr.len_selected_indices_gpu
-                    physical=np.asarray(ptr.indices,dtype=np.int32)
+                    physical=np.array(ptr.indices,dtype=np.int32,copy=True)
                     ranks=np.argsort(physical)
                     raw=ptr.selected_indices_buffer_gpu[:,:,:n]
                     idx=raw.cpu().numpy()
