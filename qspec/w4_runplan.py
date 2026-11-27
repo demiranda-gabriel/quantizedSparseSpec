@@ -26,7 +26,10 @@ def native_gate(path,shape,stride,project):
     for key in ('num_hidden_layers','num_key_value_heads','num_attention_heads','head_dim','vocab_size'):
         if cfg['shape'][key]!=shape[key]:raise ValueError('Native reference model geometry differs')
     for name,sha in plan['source_hashes'].items():
-        if fingerprint((Path(project)/'code'/name).read_text())!=sha:raise ValueError(f'Native gate source changed:{name}')
+        root=Path(project)/'code'
+        if plan.get('source_inventory')=='producer_checkout_v1' and not name.startswith('third_party/'):
+            root=Path(__file__).resolve().parents[1]
+        if fingerprint((root/name).read_text())!=sha:raise ValueError(f'Native gate source changed:{name}')
     return dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                 plan_path=str(plan_path),plan_sha256=hashlib.sha256(plan_path.read_bytes()).hexdigest(),fingerprint=plan['fingerprint'])
 
