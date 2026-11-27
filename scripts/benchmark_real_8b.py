@@ -58,7 +58,7 @@ def make_plan(a,out):
     score_tile_guard(shape,[a.k]);gate=native_gate(a.native_gate,shape,a.k,PROJECT)
     arms=parse_arms(a.arms)
     batches=sorted(set(map(int,a.batches.split(','))))
-    if not batches or any(b not in (8,16,32) or b>len(workload['entries']) for b in batches):raise ValueError('Real batches8/16/32 require enough scored observations')
+    if not batches or any(b not in (4,8,16,32) or b>len(workload['entries']) for b in batches):raise ValueError('Real batches4/8/16/32 require enough scored observations')
     if not 0<a.mem_fraction<1 or not 300<=a.arm_seconds<=2300:raise ValueError('Invalid memory fraction or arm budget')
     if a.diagnostic_cap is not None and not 16<=a.diagnostic_cap<16384:raise ValueError('Diagnostic cap16..16383')
     if max(len(e['prompt_token_ids']) for e in workload['entries'])+16384+a.k+2>shape['max_position_embeddings']:raise ValueError('Real context exceeds model limit')
@@ -66,7 +66,7 @@ def make_plan(a,out):
     check_budget(a.budget_ratio,a.min_budget,arms,max(len(e['prompt_token_ids']) for e in workload['entries'])+cap+a.k+2)
     overlay,info=materialize_real_overlay(PROJECT,out);units=[];proof_paths=set()
     for b in batches:
-        reserve=a.reserve_gib if a.reserve_gib is not None else {8:4.,16:5.,32:6.}[b]
+        reserve=a.reserve_gib if a.reserve_gib is not None else {4:5.,8:4.,16:5.,32:6.}[b]
         budget=budget_for(a.manifest.resolve(),shape,b,a.k,int(reserve*1024**3))
         proof_paths.update([a.manifest.resolve(),a.manifest.resolve().parent/'plan.json',a.manifest.resolve().parent/'summary.json',
                             *[p.parent/'result.json' for p in budget.manifest.layer_paths]])
@@ -169,6 +169,8 @@ def main():
     small=a.model=='Qwen/Qwen3-1.7B'
     proofs=PROJECT/'results/P2'
     a.workload=a.workload or proofs/('real_workload_1p7b' if small else 'real_workload_8b')/'workload.json'
+    if not small and a.manifest is None and a.batches.strip()=='4':
+        a.manifest=PROJECT/'results/P4_astra/marlin_8b_b4/marlin_manifest.json'
     a.manifest=a.manifest or proofs/('marlin_gate' if small else 'marlin_gate_8b_fp32_v4')/'marlin_manifest.json'
     a.native_gate=a.native_gate or proofs/('native_scaling_small' if small else 'native_scaling_small_8b_m70_p28')/'capacity_kernel_gate/result.json'
     if a.k is None:a.k=8 if small else 4
