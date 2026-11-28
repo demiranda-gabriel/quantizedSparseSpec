@@ -92,7 +92,7 @@ def main():
         native.run_inference([],model_name=cfg['model'],max_batch_size=unit['batch'],tp_ranks=1,mem_fraction=cfg['mem_fraction'],
             cuda_graph=True,async_cpu=True,kv_cache=unit['mode'],admit_policy='oracle',batch_policy='naive',
             chunk_size=cfg['prefill_query_cap']//unit['batch'],clip_length=max(len(e['prompt_token_ids']) for e in workload['entries'])+16384+2*(unit['k']+1),
-            dtype='bfloat16',spec_stride=unit['k'],budget_ratio=cfg['budget'],num_min_budget=cfg['min_budget'],temperature=.6,result_dir=None,
+            dtype='bfloat16',spec_stride=unit['k'],budget_ratio=cfg['budget'],num_min_budget=cfg['min_budget'],temperature=workload['sampling']['temperature'],result_dir=None,
             draft_weight_manifest=cfg['draft_manifest'],draft_weight_mode=mode,draft_reserve_bytes=unit['reserve_bytes'])
     except (TimeoutError,MemoryError) as exc:
         primary_error=exc
@@ -133,19 +133,27 @@ def main():
             record.update(target_support_file=str(trace_dir/(ident+'.npz')),target_support_sha256=digest(trace_dir/(ident+'.npz')))
         elif r.real_trace:raise RuntimeError('Timing-only unexpectedly recorded target supports')
         if r in engine.completed:
-            record['grade']=grade_completion(r.real_entry,r.real_committed,finish_reason=r.real_finish,tokenizer=tokenizer)
+            if cfg.get('graded',True):
+                record['grade']=grade_completion(r.real_entry,r.real_committed,finish_reason=r.real_finish,tokenizer=tokenizer)
+            else:
+                # Ungraded workload (P6 E2): termination accounting only; no answer extraction.
+                e=r.real_entry
+                record['grade']=dict(observation_id=e['observation_id'],problem_id=e['problem_id'],dataset=e['dataset'],sample_idx=e['sample_idx'],
+                    seed=e['seed'],total_tokens=len(r.real_committed),finished=r.real_finish=='eos',truncated=r.real_finish=='cap',
+                    correct=None,extracted_answer=None,grade_method='ungraded')
             if r.real_entry['scored']:grades.append(record['grade'])
         records.append(record)
     (a.out/'records.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in records))
     (a.out/'rounds.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in engine.rounds))
     (a.out/'iterations.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in engine.iterations))
-    accuracy=dict(correct=sum(g['correct'] for g in grades),total=len(grades),by_dataset={})
-    accuracy['fraction']=accuracy['correct']/accuracy['total']
+    graded=cfg.get('graded',True);correct=lambda rows:sum(g['correct'] for g in rows) if graded else None
+    accuracy=dict(correct=correct(grades),total=len(grades),by_dataset={})
+    accuracy['fraction']=accuracy['correct']/accuracy['total'] if graded else None
     accuracy.update(cap=workload['sampling']['max_new_tokens'],truncated=sum(g['truncated'] for g in grades),
         eos_finished=sum(g['finished'] for g in grades),scope='Accuracy under the declared output cap; truncation-limited, report truncation counts')
     for dataset in sorted({g['dataset'] for g in grades}):
         subset=[g for g in grades if g['dataset']==dataset]
-        accuracy['by_dataset'][dataset]=dict(correct=sum(g['correct'] for g in subset),total=len(subset),
+        accuracy['by_dataset'][dataset]=dict(correct=correct(subset),total=len(subset),
             truncated=sum(g['truncated'] for g in subset),eos_finished=sum(g['finished'] for g in subset))
     budget=model.budget
     result.update(unit=unit,configuration=cfg,fingerprint=plan['fingerprint'],accuracy=accuracy,
