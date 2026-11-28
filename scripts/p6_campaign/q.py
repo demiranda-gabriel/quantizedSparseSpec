@@ -91,6 +91,15 @@ def validation(job):
                       '--out', str(v), '--rounds', '16', '--start-round', '32', '--held-state'])
 
 
+def ready(job):
+    """Optional precondition: {'requires': [path relative to ROOT, key, value]} on a JSON file."""
+    need = job.get('requires')
+    if not need:
+        return True
+    path = ROOT / need[0]
+    return path.is_file() and json.loads(path.read_text()).get(need[1]) == need[2]
+
+
 def tick():
     path = ROOT / 'receipts.json'
     with (ROOT / '.lock').open('a') as lock:
@@ -109,6 +118,8 @@ def tick():
         for name, jobs in plan:
             pending = [j for j in jobs if j['name'] not in receipts]
             if not pending:
+                continue
+            if any(not ready(j) for j in pending):
                 continue
             if len(pending) > budget:
                 if not name.startswith('val_'):
