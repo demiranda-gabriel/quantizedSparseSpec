@@ -30,6 +30,22 @@ def overhead():
                 continue
             predicted = sum(v['tokens'] / controls[s]['tokens_per_second'] for s, v in forced['by_setting'].items())
             bs = boundaries('e3_forced_n%d_r%d_sched' % (n, rep))
+            # Matched-load comparison: only boundaries at exactly the nominal occupancy, in the forced run and in each control.
+            def at_load(rows):
+                cells = {}
+                for b in rows:
+                    if b['active'] == n:
+                        cell = cells.setdefault(b['realized'], [0, 0.])
+                        cell[0] += b['tokens']
+                        cell[1] += b['seconds']
+                return cells
+            forced_cells = at_load(bs)
+            control_rate = {}
+            for s, label in LABEL.items():
+                cell = at_load(boundaries('e3_cal_n%d_r%d_%s' % (n, rep, label)))[s]
+                control_rate[s] = cell[0] / cell[1]
+            matched_seconds = sum(c[1] for c in forced_cells.values())
+            matched_predicted = sum(c[0] / control_rate[s] for s, c in forced_cells.items())
             first, later = {}, {}
             for prev, cur, nxt in zip([None] + bs[:-1], bs, bs[1:] + [None]):
                 if cur['active'] != n or cur['admitted'] or cur['retired']:
@@ -46,7 +62,9 @@ def overhead():
                 if setting in later and later[setting][0]:
                     steady = later[setting][1] / later[setting][0]
                     directions[key] = dict(rounds=count, first_round_ms=1000 * seconds / count, steady_round_ms=1000 * steady, extra_ms=1000 * (seconds / count - steady))
-            out.append(dict(load=n, repeat=rep, forced_seconds=forced['seconds'], predicted_seconds=predicted, overhead_fraction=forced['seconds'] / predicted - 1,
+            out.append(dict(load=n, repeat=rep, matched_load_seconds=matched_seconds, matched_load_predicted_seconds=matched_predicted,
+                            matched_load_overhead_fraction=matched_seconds / matched_predicted - 1, control_rate_at_load=control_rate,
+                            forced_seconds=forced['seconds'], predicted_seconds=predicted, overhead_fraction=forced['seconds'] / predicted - 1,
                             switches=forced['switches'], transitional_rounds=forced['transitional_rounds'],
                             seconds_per_switch=(forced['seconds'] - predicted) / forced['switches'], forced_tps=forced['tokens_per_second'],
                             control_tps={s: v['tokens_per_second'] for s, v in controls.items()}, tokens_by_setting={s: v['tokens'] for s, v in forced['by_setting'].items()},

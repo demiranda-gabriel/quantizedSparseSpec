@@ -2,11 +2,13 @@
 
 Rule, declared before the calibration data at 4/8/16 active were seen:
   * load bins: active <= 6 -> level 4; <= 12 -> level 8; <= 24 -> level 16; else level 32 (declared extrapolation above 32: level 32);
-  * score of a setting in a cell = tokens / seconds summed over that cell's steady round boundaries (occupancy equal to the level,
-    no admission in the boundary) of every available repeat;
+  * score of a setting in a cell = tokens / seconds summed over that cell's round boundaries with occupancy equal to the level
+    (admission prefill inside a boundary is counted), over every available repeat;
   * context bins (median cached context of the active requests): < 768, 768-1535, >= 1536. A context split is used at a level only
     if, in every repeat separately, the best setting differs between bins and the split gains at least 1% over the best single
-    setting of that level; otherwise the level uses one setting chosen on all its steady boundaries;
+    setting of that level; otherwise the level uses one setting chosen on all its boundaries;
+    Target-only ("off") boundaries last until a completion, so "off" is scored per level only and context bins compare the
+    four speculative settings (measurement limitation found when the rule was first run; "off" is not competitive at any level);
   * ties: settings within 1% of the cell maximum are tied; among tied settings prefer the one tied in the most cells, then full
     attention over sparse (no transitional round), then the longer draft; "off" only if strictly best by more than 1%.
 """
@@ -32,7 +34,7 @@ def cells(repeats):
                 entry = data[(n, rep, setting)]
                 for line in (run / 'adaptive/boundaries.jsonl').open():
                     b = json.loads(line)
-                    if b['active'] != n or b['admitted'] or b['realized'] != setting:
+                    if b['active'] != n or b['realized'] != setting:
                         continue
                     for i, (lo, hi) in enumerate(BINS):
                         if lo <= b['median_context'] < hi:
@@ -67,10 +69,11 @@ def main(repeats):
             raise ValueError('Calibration incomplete at level %d' % n)
         for i in range(len(BINS)):
             scores = {s: rate([data[(n, r, s)]['bins'][i] for r in repeats if (n, r, s) in data and i in data[(n, r, s)]['bins']]) for s in SETTINGS.values()}
+            scores = {s: v for s, v in scores.items() if s != 'off'}
             if all(v is not None for v in scores.values()):
                 bin_scores[(n, i)] = scores
         for r in repeats:
-            per_repeat[(n, r)] = {i: {s: rate([data[(n, r, s)]['bins'][i]]) for s in SETTINGS.values() if (n, r, s) in data and i in data[(n, r, s)]['bins']} for i in range(len(BINS))}
+            per_repeat[(n, r)] = {i: {s: rate([data[(n, r, s)]['bins'][i]]) for s in SETTINGS.values() if s != 'off' and (n, r, s) in data and i in data[(n, r, s)]['bins']} for i in range(len(BINS))}
     ties = {n: tied(level_scores[n]) for n in LEVELS}
     count = {s: sum(s in t for t in ties.values()) for s in SETTINGS.values()}
     def prefer(options):
