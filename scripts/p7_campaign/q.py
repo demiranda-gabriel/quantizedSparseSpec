@@ -111,7 +111,7 @@ def full_plan():
         for job in jobs:
             if job['arm'] == 'w4_sparse' and job['kind'] == 'timing' and job.get('validate', True) and (PROJECT / job['done']).exists():
                 vals.append(('val_' + job['name'], [validation(job)]))
-    return vals + plan
+    return plan + vals  # cohorts first: companions fill the slots only when no cohort is waiting
 
 
 def tick():
@@ -177,4 +177,4 @@ if __name__ == '__main__':
                 quiet = quiet + 1 if tick() == 0 else 0
             except Exception as exc:
                 print('tick error', repr(exc), flush=True)
-            time.sleep(120)
+            time.sleep(30)
