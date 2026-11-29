@@ -37,14 +37,14 @@ def retokenize(source,*,revision,eos_ids,problems,format_tokens,tokenizer_files)
     result.pop('fingerprint',None);result['fingerprint']=fp(result);return result
 
 
-def build(project):
+def build(project, *, samples_per_problem=2):
     from .data import load_benchmark,format_prompt,read_manifest
     from transformers import AutoTokenizer
     project=Path(project);manifest=read_manifest(project/'hf_cache')
     original=project/'hf_cache/hub/models--Qwen--Qwen3-1.7B/snapshots'/manifest['models']['Qwen/Qwen3-1.7B']['revision']
     # A local path also prevents Transformers' tokenizer-regex model-info probe
     # from attempting network access despite local_files_only on a repo ID.
-    source=build_workload(project,tokenizer=AutoTokenizer.from_pretrained(str(original),local_files_only=True))
+    source=build_workload(project,samples_per_problem=samples_per_problem,tokenizer=AutoTokenizer.from_pretrained(str(original),local_files_only=True))
     revision=manifest['models'][MODEL]['revision']
     cache=project/'hf_cache/hub/models--Qwen--Qwen3-8B'
     if (cache/'refs/main').read_text().strip()!=revision:raise ValueError('8B cached revision differs')

@@ -6,6 +6,7 @@ drains lookahead before refill, and speculative refill follows completed STALL.
 """
 from __future__ import annotations
 import inspect
+import math
 import textwrap
 import time
 import torch
@@ -15,6 +16,11 @@ from .real_modes_sampling import ModeSampler
 from .real_profile import ComponentProfile
 from .real_modes_selection import ModeSelectionDispatcher
 from .real_selection import selection_safe_prepare_source
+
+
+def alternating_budget(slot, completed_rounds):
+    """After a verified round, select the fraction for the following draft."""
+    return (.05, .20)[(slot + completed_rounds) % 2]
 
 
 def retirement_safe_source(source):
@@ -42,7 +48,10 @@ def terminal_normal(request,eos_ids,cap):
 
 
 class ModeEngine:
-    def __init__(self,model,kv_pool,workload,arm,batch,k,args,max_seconds,selection_sink=None,*,timing_only=False,profile_components=False,stage_rows=False,parallel_cdf=False,fold_stall=False):
+    def __init__(self,model,kv_pool,workload,arm,batch,k,args,max_seconds,selection_sink=None,*,timing_only=False,profile_components=False,stage_rows=False,parallel_cdf=False,fold_stall=False,alternate_budget=False):
+        self.alternate_budget=alternate_budget
+        if alternate_budget and arm not in ('bf16_sparse','w4_sparse'):
+            raise ValueError('A per-request sparse budget requires sparse draft attention')
         self.stage_rows=stage_rows;self.parallel_cdf=parallel_cdf;self.fold_stall=fold_stall
         self.timing_only=timing_only;self.prof=ComponentProfile(profile_components)
         from serve.request.request import Request
@@ -94,6 +103,9 @@ class ModeEngine:
                 rows=snap.materialize()[start:start+len(result.appended)]
                 engine.append(request,result.appended,rows)
                 request.real_finish=result.terminal_reason
+                if engine.alternate_budget:
+                    next_ratio=alternating_budget(request.real_entry['slot'],request.real_round_index)
+                    kwargs['budget_ratio']=next_ratio
                 metadata=original_verify(self,request,result.appended,**kwargs)
                 if request.len_kv_cache!=request.len_token_ids-1:raise RuntimeError('Speculative pending-token invariant failed')
                 if request.len_kv_cache!=kv_before-(k+1-len(result.appended)):raise RuntimeError('Speculative rollback invariant failed')
@@ -101,6 +113,15 @@ class ModeEngine:
                     after_output=len(request.real_committed),proposed=k,accepted=result.n_accepted,appended=len(result.appended),
                     correction=result.appended_correction,bonus=result.appended_bonus,terminal=result.terminal_reason,
                     first_reject=request.real_first_reject,kv_before=kv_before,kv_after=request.len_kv_cache)
+                if engine.alternate_budget:
+                    live=min(request.len_kv_cache,max(kwargs['num_min_budget'],math.ceil(next_ratio*request.len_kv_cache)))
+                    selected=max(0,live-len(result.appended)-1)
+                    if request.kv_cache_ptr.len_loading_indices!=live or metadata['num_selected_tokens']!=selected:
+                        raise RuntimeError('Per-request budget differs from native selection metadata')
+                    event.update(round_index=request.real_round_index,draft_budget_ratio=request.real_draft_budget,
+                                 next_budget_ratio=next_ratio,next_loading_tokens=live,next_selected_tokens=selected)
+                    request.real_draft_budget=next_ratio
+                    request.real_round_index+=1
                 engine.rounds.append(event)
                 request.real_q.clear();request.real_proposals.clear();request.real_q_roles.clear();request.real_verify=None
                 return metadata
@@ -244,6 +265,9 @@ class ModeEngine:
     def make_request(self,slot):
         entry=self.pool.fill(slot);r=self.Request(entry['prompt_token_ids'],self.cap)
         r.request_id=self.serial;self.serial+=1;r.real_entry=entry;r.real_rng=RequestRNG(entry['seed'])
+        if self.alternate_budget:
+            r.real_round_index=0
+            r.real_draft_budget=None  # Native prefill bootstraps with the entire prefix.
         r.real_finish='none';r.real_committed=[];r.real_trace=[];r.real_targets={};r.real_q=[];r.real_proposals=[];r.real_q_roles=[];r.real_verify=None
         r.attach_kv_pool(self.kv_pool)
         return r

@@ -83,13 +83,16 @@ def test_full_slot_refill_preserves_fixed_scored_set_and_labels_fillers(pilot):
     with pytest.raises(ValueError):pool.fill(0)
 
 
-def test_filler_seed_and_identity_are_deterministic_for_matched_arms(pilot):
-    entries=make(pilot,samples_per_problem=1)['entries'];pools=[RefillPool(copy.deepcopy(entries),8) for _ in range(2)]
+@pytest.mark.parametrize('batch',[4,8])
+def test_filler_seed_and_identity_are_deterministic_for_matched_arms(pilot,batch):
+    entries=make(pilot,samples_per_problem=1)['entries'];pools=[RefillPool(copy.deepcopy(entries),batch) for _ in range(2)]
     for pool in pools:
-        for slot in range(8):pool.fill(slot)
+        for slot in range(batch):pool.fill(slot)
+        for _ in range(len(entries)-batch):
+            pool.retire(0);pool.fill(0)
         pool.retire(0)
     a,b=[pool.fill(0) for pool in pools]
-    assert a==b and a['seed']!=entries[0]['seed']
+    assert a==b and not a['scored'] and a['seed']!=entries[0]['seed']
 
 
 def test_shared_grader_counts_capped_outputs_as_truncated(pilot):

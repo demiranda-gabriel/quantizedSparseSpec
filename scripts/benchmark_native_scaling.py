@@ -30,7 +30,7 @@ def make_plan(a):
     if not set(schedulers)<={'greedy','naive'}:raise ValueError('Schedulers must be greedy or naive')
     if min(batches+contexts)<=0 or max(batches)>64:raise ValueError('Positive grid with b<=64 required')
     if not 0<a.mem_fraction<1 or not 16<=a.decode_tokens<=512 or not 1<=a.warmup_tokens<=128:raise ValueError('Invalid measurement sizes/fraction')
-    if a.k not in (4,8,12):raise ValueError('k must be4,8,12')
+    if a.k not in (2,3,4,5,6,7,8,12):raise ValueError('Unsupported native draft length')
     capacity=(512*1024,512*1024) if a.index_capacity=='512k' else (128*1024,256*1024)
     nominal=float(a.model.rsplit('-',1)[-1][:-1])*1e9*2
     cfg=dict(model=a.model,model_revision=revision,shape=shape,nominal_model_bytes=nominal,
@@ -62,7 +62,9 @@ def make_plan(a):
            'qspec/sparsespec_build.py','qspec/sparsespec_check.py','qspec/runio.py',
            'third_party_patches/sparsespec_pillar_capacity_512k.patch']
     names += [str(p.relative_to(PROJECT/'code')) for p in sorted((PROJECT/'code/third_party/SparseSpec/serve').rglob('*.py'))]
-    plan=dict(config=cfg,units=units,source_hashes={name:fingerprint((PROJECT/'code'/name).read_text()) for name in names},
+    checkout=Path(__file__).resolve().parents[1]
+    plan=dict(config=cfg,units=units,source_inventory='producer_checkout_v1',
+              source_hashes={name:fingerprint(((PROJECT/'code' if name.startswith('third_party/') else checkout)/name).read_text()) for name in names},
               scope='Synthetic speed diagnostic; native strict correctness FAIL unchanged; actual pool/index/OOM skips retained, no sparse+W4 implementation.')
     plan['fingerprint']=fingerprint(plan);return plan
 
@@ -138,7 +140,7 @@ def main():
             if remaining<300:atomic_json(out/'PAUSED.json',dict(next_unit=unit['name'],reason='keep five-minute setup window'));return
             with (target/'worker.log').open('a') as log:
                 proc=subprocess.Popen([str(PROJECT/'code/envs/sparsespec/.venv/bin/python'),
-                    str(PROJECT/'code/scripts/benchmark_native_scaling_worker.py'),'--plan',str(path),'--unit',unit['name'],'--out',str(target)],
+                    str(Path(__file__).with_name('benchmark_native_scaling_worker.py')),'--plan',str(path),'--unit',unit['name'],'--out',str(target)],
                     env=env,cwd=PROJECT/'code/third_party/SparseSpec',stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
                 try:code=proc.wait(timeout=remaining)
                 except (subprocess.TimeoutExpired,KeyboardInterrupt):

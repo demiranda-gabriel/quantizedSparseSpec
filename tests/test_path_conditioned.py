@@ -122,8 +122,8 @@ def test_both_live_startups_use_real_resource_validator(tmp_path,monkeypatch,arm
     packages['serve'].run=native;packages['serve.model'].w4_draft=draft
     for n,m in (packages|{'serve.run':native,'serve.model.w4_draft':draft}).items():monkeypatch.setitem(sys.modules,n,m)
     workload=tmp_path/'workload.json';workload.write_text(json.dumps(dict(sampling={'max_new_tokens':16})))
-    cfg=dict(workload_path=str(workload),diagnostic_cap=None,model='fake',mem_fraction=.85,shape={'max_position_embeddings':40960},budget=.05,min_budget=128,sampling={'temperature':.6},draft_manifest='fake')
-    with pytest.raises(Validated):worker.run(dict(native_plan=dict(config=cfg),source_result=dict(unit=dict(k=8,reserve_bytes=4*1024**3)),arm=arm),tmp_path,0,100)
+    cfg=dict(workload_path=str(workload),diagnostic_cap=None,prefill_query_cap=256,model='fake',mem_fraction=.85,shape={'max_position_embeddings':40960},budget=.05,min_budget=128,sampling={'temperature':.6},draft_manifest='fake')
+    with pytest.raises(Validated):worker.run(dict(native_plan=dict(config=cfg),source_result=dict(unit=dict(batch=8,k=8,reserve_bytes=4*1024**3)),arm=arm),tmp_path,0,100)
     assert seen==dict(mode=mode,cache='pillar',chunk=32,async_cpu=True)
 
 

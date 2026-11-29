@@ -110,7 +110,7 @@ class RefillPool:
     active:dict=field(default_factory=dict)
 
     def __post_init__(self):
-        if self.batch not in (8,16,32) or len(self.entries)<self.batch:raise ValueError('Enough scored observations for requested batch required')
+        if self.batch not in (4,8,16,24,32) or len(self.entries)<self.batch:raise ValueError('Enough scored observations for requested batch required')
         ids=[e['observation_id'] for e in self.entries]
         if len(ids)!=len(set(ids)):raise ValueError('Duplicate scored observation IDs')
 
