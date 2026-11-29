@@ -23,6 +23,15 @@ def alternating_budget(slot, completed_rounds):
     return (.05, .20)[(slot + completed_rounds) % 2]
 
 
+REFILL_PER_EVENT='prefill_query_cap_shared_by_admitted_requests_per_event'
+
+
+def refill_chunk(prefill_cap,admitted):
+    """Prefill tokens per admitted request per step when one refill event shares the whole query budget."""
+    if type(prefill_cap) is not int or type(admitted) is not int or prefill_cap<1 or admitted<1:raise ValueError('Refill event needs a positive query budget and admission count')
+    return max(1,prefill_cap//admitted)
+
+
 def retirement_safe_source(source):
     old='selected_indices_metadatas=selected_indices_metadatas,'
     new='selected_indices_metadatas=[m for m in selected_indices_metadatas if self.active_requests[m["idx"]] in remaining_requests],'
@@ -48,8 +57,11 @@ def terminal_normal(request,eos_ids,cap):
 
 
 class ModeEngine:
-    def __init__(self,model,kv_pool,workload,arm,batch,k,args,max_seconds,selection_sink=None,*,timing_only=False,profile_components=False,stage_rows=False,parallel_cdf=False,fold_stall=False,alternate_budget=False):
+    def __init__(self,model,kv_pool,workload,arm,batch,k,args,max_seconds,selection_sink=None,*,timing_only=False,profile_components=False,stage_rows=False,parallel_cdf=False,fold_stall=False,alternate_budget=False,refill_chunk_per_event=False):
         self.alternate_budget=alternate_budget
+        # Opt-in fair request loading: a refill event shares the batch's prefill query budget among the
+        # requests it actually admits (as the adaptive engine does), for every arm including the base.
+        self.refill_chunk_per_event=refill_chunk_per_event;self.refill_events=[]
         if alternate_budget and arm not in ('bf16_sparse','w4_sparse'):
             raise ValueError('A per-request sparse budget requires sparse draft attention')
         self.stage_rows=stage_rows;self.parallel_cdf=parallel_cdf;self.fold_stall=fold_stall
@@ -65,6 +77,7 @@ class ModeEngine:
         self.warp={n:workload['sampling'][n] for n in ('temperature','top_k','top_p')}
         self.args=dict(args,eos_token_id=list(self.eos_ids),temperature=self.warp['temperature'],async_cpu=True,
                        batch_policy='naive',max_batch_size=batch)
+        self.prefill_cap=self.args['chunk_size']*batch
         self.sampler=ModeSampler(self);engine=self
         # Preserve native update/scatter/gather/state transitions, filtering selected pointers
         # for requests retired in that same update before the GPU pointer dispatch.
@@ -152,9 +165,10 @@ class ModeEngine:
 
     def guard(self,scheduler):
         needed=0;draft=0;verify=0
+        chunk=scheduler._args['chunk_size'] if getattr(self,'refill_chunk_per_event',False) else self.args['chunk_size']
         for r in scheduler.active_requests:
             role=r.status.name
-            needed+=1 if role=='VERIFY' else (0 if role=='STALL' else min(r.len_token_ids-r.len_kv_cache,self.args['chunk_size']))
+            needed+=1 if role=='VERIFY' else (0 if role=='STALL' else min(r.len_token_ids-r.len_kv_cache,chunk))
             if role=='DRAFT':draft+=r.len_loading_kv_cache+1
             if role=='VERIFY':verify+=r.len_kv_cache+1
         if needed>=self.kv_pool.num_free_pages:raise MemoryError('Real full batch exhausts matched KV pool; no silent shrink/offload')
@@ -278,6 +292,9 @@ class ModeEngine:
         ready=list(self.scheduler.active_requests);attempts=0
         while len(ready)<self.batch and not self.pool.done:
             slots=sorted(set(range(self.batch))-set(self.pool.active));boot=self.new_scheduler(async_on=False)
+            if self.refill_chunk_per_event:
+                boot._args['chunk_size']=refill_chunk(self.prefill_cap,len(slots))
+                self.refill_events.append(dict(admitted=len(slots),chunk=boot._args['chunk_size']))
             for slot in slots:
                 r=self.make_request(slot);boot.add_request(r)
                 if self.arm!='bf16_full':r.cur_spec_idx=0;r.initial_idx=0
