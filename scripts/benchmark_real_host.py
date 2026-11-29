@@ -54,7 +54,7 @@ def make_plan(a,out):
         prefill_query_cap=256,draft_capacity=512*1024,verify_capacity=512*1024,budget=.05,min_budget=128,
         correctness='Actual-q sentinel and per-emitted-token target support recorded; independent dense teacher-forced gate required before target-law claim')
     names=['scripts/benchmark_real_host.py','scripts/real_host_worker.py','qspec/real_host.py','scripts/benchmark_aligned_real_modes.py','scripts/aligned_real_modes_worker.py','qspec/real_modes.py',
-        'qspec/real_modes_sampling.py','qspec/real_modes_selection.py','qspec/real_profile.py','scripts/benchmark_aligned_real.py','scripts/aligned_real_worker.py','qspec/real_native.py','qspec/real_native_sampling.py',
+        'qspec/real_modes_sampling.py','qspec/fast_warp.py','qspec/real_modes_selection.py','qspec/real_profile.py','scripts/benchmark_aligned_real.py','scripts/aligned_real_worker.py','qspec/real_native.py','qspec/real_native_sampling.py',
         'qspec/real_trace.py','qspec/real_sampling.py','qspec/real_workload.py','qspec/real_overlay.py','qspec/real_selection.py','qspec/spec.py','qspec/grade.py',
         'qspec/w4_draft.py','qspec/w4_overlay.py','qspec/w4_preflight.py','qspec/w4_runplan.py','qspec/native_models.py',
         'qspec/sparsespec_build.py','qspec/sparsespec_check.py','qspec/generation.py','qspec/runio.py',

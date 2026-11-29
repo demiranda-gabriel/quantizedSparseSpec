@@ -5,6 +5,7 @@ from .real_sampling import sample_uniform,verify_batched,_require,_probabilities
 from types import FunctionType
 from .real_trace import ProbabilitySnapshot
 from .spec import warp_probs
+from .fast_warp import warp_probs_sortfree
 from .overhead_rows import layout, sampling_index
 from .overhead_cdf import warped_sample_uniform
 
@@ -42,6 +43,16 @@ class ModeSampler:
         if validate is None:validate=not self.timing_only
         return self.prof.call('categorical_cdf',self.sample,probs,uniforms,validate=validate,gpu=True)
 
+    def _warp(self,logits):
+        # Sort-free warp: bitwise equal to warp_probs (qspec.fast_warp). Instrumented runs recompute the
+        # reference warp for every row and require equality; timing runs skip only that comparison.
+        probs=self.prof.call('sampling_warp',warp_probs_sortfree,logits,gpu=True,**self.engine.warp)
+        if not self.timing_only:
+            with self.prof.scope('warp_reference_check',gpu=True):
+                _require((probs==warp_probs(logits,**self.engine.warp)).all(),'Sort-free warp differs from the reference warp')
+            self.warp_reference_rows=getattr(self,'warp_reference_rows',0)+int(logits.shape[0])
+        return probs
+
     def _snapshot(self,probs):
         return OmittedSnapshot(probs) if self.timing_only else _Snapshot(probs,self.prof)
 
@@ -68,7 +79,7 @@ class ModeSampler:
 
     def __call__(self,logits,sampling_metadata,clip_length):
         scheduler=self.scheduler;active=scheduler.active_requests
-        probs=self.prof.call('sampling_warp',warp_probs,logits[:clip_length],gpu=True,**self.engine.warp)
+        probs=self._warp(logits[:clip_length])
         ids=torch.zeros((clip_length,),device=probs.device,dtype=torch.int64)
         ptr=self.metadata['token_indptr']
         if self.staged is None:

@@ -98,7 +98,7 @@ def make_plan(a,out):
     if getattr(a,'refill_chunk_per_event',False):cfg['refill_policy']=REFILL_PER_EVENT
     if 'w4_full' in arms:cfg['w4_full_draft']=FULL_DRAFT_POLICY
     names=['scripts/benchmark_real_8b.py','qspec/full_draft_cache.py','scripts/real_8b_worker.py','qspec/real_workload_8b.py','qspec/w4_manifest_versions.py','qspec/marlin_reference_v4.py','scripts/benchmark_aligned_real_modes.py','scripts/aligned_real_modes_worker.py','qspec/real_modes.py',
-        'qspec/real_modes_sampling.py','qspec/real_modes_selection.py','qspec/real_profile.py','scripts/benchmark_aligned_real.py','scripts/aligned_real_worker.py','qspec/real_native.py','qspec/real_native_sampling.py',
+        'qspec/real_modes_sampling.py','qspec/fast_warp.py','qspec/real_modes_selection.py','qspec/real_profile.py','scripts/benchmark_aligned_real.py','scripts/aligned_real_worker.py','qspec/real_native.py','qspec/real_native_sampling.py',
         'qspec/real_trace.py','qspec/real_sampling.py','qspec/real_workload.py','qspec/real_overlay.py','qspec/real_selection.py','qspec/spec.py','qspec/grade.py',
         'qspec/w4_draft.py','qspec/w4_overlay.py','qspec/w4_preflight.py','qspec/w4_runplan.py','qspec/native_models.py',
         'qspec/sparsespec_build.py','qspec/sparsespec_check.py','qspec/generation.py','qspec/runio.py',

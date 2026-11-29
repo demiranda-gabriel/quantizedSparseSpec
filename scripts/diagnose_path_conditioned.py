@@ -27,7 +27,7 @@ def make_plan(run,arm,steps,optimized=False):
     workload=json.loads(Path(cfg['workload_path']).read_text())
     if digest(cfg['workload_path'])!=cfg['workload_sha256']:raise ValueError('Changed diagnostic workload')
     code=['scripts/diagnose_path_conditioned.py','scripts/path_conditioned_worker.py','qspec/path_conditioned.py','qspec/path_state.py',
-        'qspec/native_gate2.py','qspec/native_preservation.py','qspec/real_modes.py','qspec/real_modes_sampling.py','qspec/real_modes_selection.py',
+        'qspec/native_gate2.py','qspec/native_preservation.py','qspec/real_modes.py','qspec/real_modes_sampling.py','qspec/fast_warp.py','qspec/real_modes_selection.py',
         'qspec/real_profile.py','qspec/real_selection.py','qspec/real_sampling.py','qspec/real_trace.py','qspec/real_workload.py','qspec/spec.py','qspec/w4_manifest_versions.py']
     files=[run/'plan.json',run/name/'result.json',run/name/'records.jsonl',run/name/'iterations.jsonl',run/name/'rounds.jsonl',Path(cfg['workload_path'])]
     cap=cfg['diagnostic_cap'] or workload['sampling']['max_new_tokens']

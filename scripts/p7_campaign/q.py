@@ -17,7 +17,8 @@ REL = ROOT.relative_to(PROJECT)
 MATH = 'results/P2/real_workload_8b/workload.json'
 MANIFEST = {24: 'results/P6_astra/marlin_b24/marlin_manifest.json'}
 DEFAULT_MANIFEST = 'results/P2/marlin_gate_8b_fp32_v4/marlin_manifest.json'
-GATE = {4: 'results/P5_astra/native_gate_8b/capacity_kernel_gate/result.json',
+# The P5 k4 proof pins an older producer hash of scripts/benchmark_native_scaling.py; P7 uses a fresh k4 proof from its own checkout.
+GATE = {4: str(REL / 'native_8b_k4/capacity_kernel_gate/result.json'),
         6: 'results/P6_astra/native_8b_k6/capacity_kernel_gate/result.json'}
 LIMIT = 10
 PREFIX = 'tinyml:p7_'
