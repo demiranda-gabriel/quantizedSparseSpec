@@ -46,16 +46,16 @@ def representable(logits, temperature, top_k, top_p, candidates=CANDIDATES):
             and top_p < 1.0 and logits.shape[-1] >= max(STABLE_SORT_MIN_WIDTH, 2 * candidates))
 
 
-def warp_probs_sortfree(logits, temperature=1.0, top_k=0, top_p=1.0, *, candidates=CANDIDATES):
+def warp_probs_sortfree(logits, temperature=1.0, top_k=0, top_p=1.0, *, candidates=CANDIDATES, support=None):
     """logits [rows, V] -> float32 probabilities, bitwise equal to warp_probs for supported inputs."""
     if not supported(logits, temperature, top_k, top_p, candidates):
         return warp_probs(logits, temperature, top_k, top_p)
     vocab = logits.shape[-1]
     tail = scan_tail_width(vocab, SCAN_CHUNKS) if vocab > 2 * SCAN_CHUNKS * 1024 else None
-    return sortfree(logits, temperature, top_k, top_p, candidates, tail)
+    return sortfree(logits, temperature, top_k, top_p, candidates, tail, support=support)
 
 
-def sortfree(logits, temperature, top_k, top_p, candidates=CANDIDATES, scan_width=None, _probe=None):
+def sortfree(logits, temperature, top_k, top_p, candidates=CANDIDATES, scan_width=None, _probe=None, support=None):
     """The sort-free computation itself; equals the reference wherever the reference sort is stable."""
     if not representable(logits, temperature, top_k, top_p, candidates):
         raise ValueError('Unsupported input for the sort-free warp')
@@ -68,6 +68,8 @@ def sortfree(logits, temperature, top_k, top_p, candidates=CANDIDATES, scan_widt
     _require((values[..., -1] == float('-inf')).all(), 'Too many values tie with the top-k threshold for the sort-free warp')
     # Stable full-row order: value ascending, equal values by ascending token index.
     index, by_index = top.indices.sort(dim=-1)
+    if support is not None:
+        support.append(index)   # candidate token ids in ascending order; every nonzero output probability is among them
     ascending, order = torch.sort(values.gather(-1, by_index), dim=-1, stable=True)
     index = index.gather(-1, order)
     # Full width by default: the tensor equals the reference's sorted row, so softmax and cumsum agree bitwise.
@@ -85,3 +87,26 @@ def sortfree(logits, temperature, top_k, top_p, candidates=CANDIDATES, scan_widt
     remove[..., -1] = False
     masked.scatter_(-1, index, ascending.masked_fill(remove, float('-inf')))
     return masked.softmax(-1)
+
+
+def compact_sample_uniform(probs, support, uniforms):
+    """Categorical draw per row from the candidate columns only; equals the full-row FP64 CDF search.
+
+    probs [rows, V] are warped FP32 rows whose nonzero entries all lie in support [rows, C] (ascending
+    token ids). With top-p <= 0.95 and C <= 128 every positive probability is at least 0.05 / 128, hence
+    a multiple of 2^-47, and a row sums to about 1: every partial sum is exact in FP64 in any order. The
+    cumulative sums over the candidates therefore equal the full-row CDF at those tokens, the total is
+    identical, and the first token whose CDF exceeds the threshold is the same token.
+    """
+    if probs.ndim != 2 or support.shape != (probs.shape[0], support.shape[-1]) or probs.dtype != torch.float32:
+        raise ValueError('Compact sampling needs [rows, V] FP32 probabilities and [rows, C] candidates')
+    if uniforms.shape != (probs.shape[0],) or uniforms.device != probs.device or not uniforms.is_floating_point():
+        raise ValueError('Uniform geometry/device mismatch')
+    _require((torch.isfinite(uniforms) & (uniforms >= 0) & (uniforms < 1)).all(), 'Uniform draws must lie in [0,1)')
+    cdf = probs.gather(-1, support).double().cumsum(-1)
+    total = cdf[:, -1]
+    _require((total > 0).all(), 'Cannot sample zero mass')
+    threshold = torch.minimum(uniforms.double() * total, torch.nextafter(total, torch.zeros_like(total)))
+    position = torch.searchsorted(cdf, threshold.unsqueeze(-1).contiguous(), right=True)
+    _require((position < support.shape[-1]).all(), 'Categorical CDF index overflow')
+    return support.gather(-1, position.clamp_max(support.shape[-1] - 1)).squeeze(-1)

@@ -179,6 +179,9 @@ def main():
         result['draft_attention']['budget_policy']=cfg['budget_policy']
     if cfg.get('refill_policy'):
         result['refill_policy']=cfg['refill_policy'];result['refill_events']=engine.refill_events
+    # Instrumented runs recompute the reference warp for every warped row and the full-row draw for every sampled row (async asserts).
+    result['fast_path_reference_checks']=dict(status='disabled' if cfg['timing_only'] else 'PASS',warped_rows=getattr(engine.sampler,'warp_reference_rows',0),
+        sampled_rows=getattr(engine.sampler,'cdf_reference_rows',0))
     result['throughput_evidence']='diagnostic_profile_only' if cfg['profile_components'] else ('candidate_pending_seeded_parity' if cfg['timing_only'] else 'instrumented')
     result['q_sentinel']['policy']='DISABLED in timing-only mode' if cfg['timing_only'] else result['q_sentinel']['policy']
     atomic_json(a.out/'profile.json',engine.profile_summary)

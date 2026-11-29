@@ -12,7 +12,7 @@ import torch
 from qspec.spec import warp_probs
 from qspec.overhead_cdf import warped_sample_uniform
 from qspec.real_sampling import sample_uniform
-from qspec.fast_warp import SCAN_CHUNKS, scan_tail_width, sortfree, warp_probs_sortfree
+from qspec.fast_warp import SCAN_CHUNKS, compact_sample_uniform, scan_tail_width, sortfree, warp_probs_sortfree
 
 V = 151936
 WARP = dict(temperature=.6, top_k=20, top_p=.95)
@@ -107,6 +107,31 @@ def main():
                     draws += rows
         cdf.append(dict(rows_per_call=rows, rows=total, bitwise_equal_cdf_rows=equal_rows, draws=draws, equal_sampled_ids=same_ids))
         print(cdf[-1], flush=True)
+    # Compact draw from the candidate columns (production path): same ids as the full-row FP64 CDF search.
+    compact = dict(draws=0, equal_sampled_ids=0)
+    for rows in (8, 16, 32, 112):
+        for kind in ('bf16', 'coarse', 'peaked', 'flat'):
+            for _ in range(20):
+                x = cases(gen, rows, kind)
+                support = []
+                probs = warp_probs_sortfree(x, **WARP, support=support)
+                cdf_full = probs.double().cumsum(-1)
+                edge = (cdf_full.gather(-1, probs.argmax(-1, keepdim=True)).squeeze(-1) / cdf_full[:, -1]).clamp(0, 1 - 2.0**-53)
+                for u in (torch.rand((rows,), generator=gen, device='cuda', dtype=torch.float64), torch.zeros((rows,), device='cuda', dtype=torch.float64),
+                          torch.full((rows,), 1 - 2.0**-53, device='cuda', dtype=torch.float64), edge):
+                    compact['equal_sampled_ids'] += int((compact_sample_uniform(probs, support[0], u) == sample_uniform(probs, u)).sum())
+                    compact['draws'] += rows
+    print(compact, flush=True)
+    sampling = []
+    for rows in (8, 16, 32):
+        x = cases(gen, rows, 'bf16')
+        support = []
+        probs = warp_probs_sortfree(x, **WARP, support=support)
+        u = torch.rand((rows,), generator=gen, device='cuda', dtype=torch.float64)
+        sampling.append(dict(rows=rows, full_row_ms=timed(lambda p, **kw: sample_uniform(p, u, validate=False), probs),
+                             flat_ms=timed(lambda p, **kw: warped_sample_uniform(p, u, validate=False), probs),
+                             compact_ms=timed(lambda p, **kw: compact_sample_uniform(p, support[0], u), probs)))
+        print(sampling[-1], flush=True)
     timing = []
     for rows in (8, 16, 32, 56, 112, 160, 224):
         x = cases(gen, rows, 'bf16')
@@ -115,9 +140,9 @@ def main():
         print(timing[-1], flush=True)
     status = 'PASS' if all(e['rows'] == e['bitwise_equal_rows'] for e in equality) and all(
         v == e['rows'] for table in (narrow, scans) for e in equality for k, v in table[SCAN_CHUNKS].items() if k == e['kind']) and all(
-        c['rows'] == c['bitwise_equal_cdf_rows'] and c['draws'] == c['equal_sampled_ids'] for c in cdf) else 'FAIL'
+        c['rows'] == c['bitwise_equal_cdf_rows'] and c['draws'] == c['equal_sampled_ids'] for c in cdf) and compact['draws'] == compact['equal_sampled_ids'] else 'FAIL'
     (a.out / 'bench_warp.json').write_text(json.dumps(dict(status=status, torch=torch.__version__, device=torch.cuda.get_device_name(0),
-        equality=equality, flat_cdf=cdf, production_scan_chunks=SCAN_CHUNKS,
+        equality=equality, flat_cdf=cdf, compact_sampling=compact, sampling_timing=sampling, production_scan_chunks=SCAN_CHUNKS,
         note='PASS requires the production path and scan tail only; other scan tails are informational (a 1,408-element tail is known not to reproduce the full-width sums)', narrow_scan_bitwise_equal_rows={str(k): v for k, v in narrow.items()},
         narrow_scan_cumulative_sums_equal_rows={str(k): v for k, v in scans.items()}, timing=timing, scope='Synthetic BF16 logits; diagnostic microbenchmark, not a throughput claim'), indent=1) + '\n')
     print(narrow)

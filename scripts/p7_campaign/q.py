@@ -25,7 +25,7 @@ PREFIX = 'tinyml:p7_'
 ARMS = dict(base=('bf16_full', 4), full4=('w4_full', 4), full6=('w4_full', 6), s204=('w4_sparse', 4), s206=('w4_sparse', 6))
 
 
-def real(name, code, label, batch, cap, profile=False, fair=True):
+def real(name, code, label, batch, cap, profile=False, fair=True, validate=True):
     arm, k = ARMS[label]
     args = [code + '/scripts/run_isolated_jit.py', '--', code + '/scripts/benchmark_real_8b.py', '--model', 'Qwen/Qwen3-8B',
             '--workload', MATH, '--manifest', MANIFEST.get(batch, DEFAULT_MANIFEST), '--native-gate', GATE[k], '--batches', batch, '--k', k,
@@ -33,7 +33,7 @@ def real(name, code, label, batch, cap, profile=False, fair=True):
             '--arm-seconds', '2300', '--max-seconds', '2800', '--stage-rows', '--parallel-cdf', '--fold-stall',
             '--profile-components' if profile else '--timing-only'] + (['--refill-chunk-per-event'] if fair else []) + ['--out', str(REL / name)]
     return dict(name=name, args=[str(a) for a in args], done=str(REL / name / 'DONE'), arm=arm, batch=batch, code=code,
-                kind='profile' if profile else 'timing')
+                kind='profile' if profile else 'timing', validate=validate)
 
 
 def cohort(prefix, rep, labels, batch, cap, code, **kw):
@@ -56,22 +56,23 @@ def gen_t1(code):
     write('10_t1.json', plan)
 
 
-def gen_profile(code):
-    plan = [('prof_b%d' % batch, [real('prof_b%d_c4096_%s' % (batch, label), code, label, batch, 4096, profile=True)
-                                  for label in ('base', 'full6', 's206')]) for batch in (8, 16)]
-    write('20_profile.json', plan)
+def gen_profile(code, tag='prof'):
+    plan = [('%s_b%d' % (tag, batch), [real('%s_b%d_c4096_%s' % (tag, batch, label), code, label, batch, 4096, profile=True)
+                                       for label in ('base', 'full6', 's206')]) for batch in (8, 16)]
+    write('20_%s.json' % tag, plan)
 
 
-def gen_t2(before, after, tag='t2', cells=((8, 4096), (16, 4096), (32, 1024)), k4=True):
-    """Before/after engines inside one cohort; repeat 2 reverses the order."""
+def gen_t2(before, after, tag='t2', cells=((8, 4096), (16, 4096), (32, 1024))):
+    """Before/after engines inside one cohort (k4 arms too at cap 4,096); repeat 2 reverses the order."""
     plan = []
     for batch, cap in cells:
-        labels = ['base', 'full6', 's206'] + (['full4', 's204'] if k4 and cap == 4096 else [])
+        labels = ['base', 'full6', 's206'] + (['full4', 's204'] if cap == 4096 else [])
         for rep in (1, 2):
             jobs = []
             for label in labels:
                 for side, code in (('pre', before), ('post', after)):
-                    jobs.append(real('%s_b%d_c%d_r%d_%s_%s' % (tag, batch, cap, rep, side, label), code, label, batch, cap))
+                    # The pre-change engine's sparse companions are covered by Task 1; only the changed engine is re-validated here.
+                    jobs.append(real('%s_b%d_c%d_r%d_%s_%s' % (tag, batch, cap, rep, side, label), code, label, batch, cap, validate=side == 'post'))
             plan.append(('%s_b%d_c%d_r%d' % (tag, batch, cap, rep), jobs if rep % 2 else jobs[::-1]))
     write('30_%s.json' % tag, plan)
 
@@ -108,7 +109,7 @@ def full_plan():
     vals = []
     for name, jobs in plan:
         for job in jobs:
-            if job['arm'] == 'w4_sparse' and job['kind'] == 'timing' and (PROJECT / job['done']).exists():
+            if job['arm'] == 'w4_sparse' and job['kind'] == 'timing' and job.get('validate', True) and (PROJECT / job['done']).exists():
                 vals.append(('val_' + job['name'], [validation(job)]))
     return vals + plan
 
@@ -161,7 +162,7 @@ if __name__ == '__main__':
     if mode == 'gen-t1':
         gen_t1(sys.argv[2])
     elif mode == 'gen-profile':
-        gen_profile(sys.argv[2])
+        gen_profile(*sys.argv[2:4])
     elif mode == 'gen-t2':
         gen_t2(sys.argv[2], sys.argv[3], *sys.argv[4:5])
     elif mode == 'tick':

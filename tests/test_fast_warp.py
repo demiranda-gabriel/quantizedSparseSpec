@@ -127,3 +127,30 @@ def test_production_scan_tail_keeps_chunk_offsets():
     assert torch.equal(a, b) and full[0].shape == tail[0].shape
     with pytest.raises(ValueError):
         scan_tail_width(2000, 4)
+
+
+def test_compact_sampling_equals_the_full_row_cdf_search():
+    from qspec.fast_warp import compact_sample_uniform
+    from qspec.real_sampling import sample_uniform
+    gen = torch.Generator().manual_seed(11)
+    for kwargs in (dict(), dict(step=.25), dict(peak=12., scale=1.5), dict(scale=1., step=.25)):
+        x = logits(31, rows=40, **kwargs)
+        support = []
+        probs = sortfree(x, **WARP, support=support)
+        assert torch.equal(probs, stable_reference(x, **WARP))
+        assert bool((probs.gather(-1, support[0]) > 0).sum(-1).eq((probs > 0).sum(-1)).all())   # the support covers every nonzero
+        assert bool((support[0][:, 1:] > support[0][:, :-1]).all())
+        draws = [torch.rand((40,), generator=gen, dtype=torch.float64) for _ in range(20)]
+        draws += [torch.zeros(40, dtype=torch.float64), torch.full((40,), 1 - 2.0**-53, dtype=torch.float64)]
+        # Thresholds exactly on CDF steps: u equal to a cumulative probability must pick the next token, as in the full row.
+        cdf = probs.double().cumsum(-1)
+        first = probs.argmax(-1)
+        draws.append((cdf.gather(-1, first[:, None]).squeeze(-1) / cdf[:, -1]).clamp(0, 1 - 2.0**-53))
+        for u in draws:
+            assert torch.equal(compact_sample_uniform(probs, support[0], u), sample_uniform(probs, u))
+        rows = torch.tensor([0, 7, 39])
+        assert torch.equal(compact_sample_uniform(probs[rows], support[0][rows], draws[0][rows]), sample_uniform(probs[rows], draws[0][rows]))
+    with pytest.raises(ValueError):
+        compact_sample_uniform(probs, support[0][:5], draws[0])
+    with pytest.raises(ValueError):
+        compact_sample_uniform(probs, support[0], torch.full((40,), 1., dtype=torch.float64))
