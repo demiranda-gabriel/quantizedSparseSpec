@@ -26,7 +26,7 @@ install_versioned_loader(w4_draft)
 SOURCE = Path(__file__).resolve().parents[1]
 SOURCES = ['scripts/benchmark_adaptive.py', 'scripts/adaptive_worker.py', 'qspec/adaptive.py', 'qspec/adaptive_engine.py',
            'qspec/adaptive_cache.py', 'qspec/adaptive_roles.py', 'qspec/adaptive_preflight.py', 'qspec/real_modes.py',
-           'qspec/real_modes_sampling.py', 'qspec/real_modes_selection.py', 'qspec/real_profile.py', 'qspec/real_trace.py',
+           'qspec/real_modes_sampling.py','qspec/fast_warp.py', 'qspec/real_modes_selection.py', 'qspec/real_profile.py', 'qspec/real_trace.py',
            'qspec/real_sampling.py', 'qspec/real_workload.py', 'qspec/real_overlay.py', 'qspec/real_selection.py', 'qspec/spec.py',
            'qspec/grade.py', 'qspec/w4_draft.py', 'qspec/w4_overlay.py', 'qspec/w4_runplan.py', 'qspec/w4_manifest_versions.py',
            'qspec/marlin_reference_v4.py', 'qspec/native_models.py', 'qspec/sparsespec_build.py', 'qspec/sparsespec_check.py',

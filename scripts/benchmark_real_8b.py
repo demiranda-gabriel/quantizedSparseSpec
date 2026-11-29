@@ -30,6 +30,7 @@ SOURCE = Path(__file__).resolve().parents[1]
 ARMS=('bf16_full','bf16_sparse','w4_sparse','w4_full')
 DEFAULT_ARMS=('bf16_full','bf16_sparse','w4_sparse')
 SPARSE_ARMS=('bf16_sparse','w4_sparse')
+REFILL_PER_EVENT='prefill_query_cap_shared_by_admitted_requests_per_event'
 NATIVE_MAX_SELECTED=6*1024  # unchanged native PillarCachePtr.MAX_LEN_SELECTED_KV_CACHE; token_budget must stay below it
 
 
@@ -93,9 +94,11 @@ def make_plan(a,out):
     if arms!=DEFAULT_ARMS:cfg['arms']=list(arms)
     if not graded:cfg['graded']=False
     if alternate_budget:cfg['budget_policy']='alternate_5_20_by_request_round'
+    # Opt-in fair request loading; absent key = original 256//batch chunk for every refill (old runs reproducible).
+    if getattr(a,'refill_chunk_per_event',False):cfg['refill_policy']=REFILL_PER_EVENT
     if 'w4_full' in arms:cfg['w4_full_draft']=FULL_DRAFT_POLICY
     names=['scripts/benchmark_real_8b.py','qspec/full_draft_cache.py','scripts/real_8b_worker.py','qspec/real_workload_8b.py','qspec/w4_manifest_versions.py','qspec/marlin_reference_v4.py','scripts/benchmark_aligned_real_modes.py','scripts/aligned_real_modes_worker.py','qspec/real_modes.py',
-        'qspec/real_modes_sampling.py','qspec/real_modes_selection.py','qspec/real_profile.py','scripts/benchmark_aligned_real.py','scripts/aligned_real_worker.py','qspec/real_native.py','qspec/real_native_sampling.py',
+        'qspec/real_modes_sampling.py','qspec/fast_warp.py','qspec/real_modes_selection.py','qspec/real_profile.py','scripts/benchmark_aligned_real.py','scripts/aligned_real_worker.py','qspec/real_native.py','qspec/real_native_sampling.py',
         'qspec/real_trace.py','qspec/real_sampling.py','qspec/real_workload.py','qspec/real_overlay.py','qspec/real_selection.py','qspec/spec.py','qspec/grade.py',
         'qspec/w4_draft.py','qspec/w4_overlay.py','qspec/w4_preflight.py','qspec/w4_runplan.py','qspec/native_models.py',
         'qspec/sparsespec_build.py','qspec/sparsespec_check.py','qspec/generation.py','qspec/runio.py',
@@ -172,6 +175,7 @@ def main():
     p.add_argument('--stage-rows',action='store_true')
     p.add_argument('--parallel-cdf',action='store_true')
     p.add_argument('--fold-stall',action='store_true')
+    p.add_argument('--refill-chunk-per-event',action='store_true',help='Fair request loading: each refill event prefills (batch*chunk)//admitted tokens per admitted request per step, identically for every arm; default keeps 256//batch')
     p.add_argument('--launch-blocking',action='store_true',help='Diagnostic CUDA_LAUNCH_BLOCKING=1; saved in plan, unsuitable for throughput claims')
     p.add_argument('--timing-only',action='store_true',help='Disable expensive validation only; require seeded instrumented replay parity before timing use')
     p.add_argument('--profile-components',action='store_true',help='Diagnostic inclusive CPU/CUDA spans; unsuitable for poster throughput')

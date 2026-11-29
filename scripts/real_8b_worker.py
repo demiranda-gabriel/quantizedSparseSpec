@@ -42,7 +42,8 @@ def main():
     install_versioned_loader(artifact_module)
     from serve.model.w4_draft import MarlinBackend,PackedDraftLinear,assert_target_unchanged,load_manifest
     from serve.request.kv_cache_ptr.pillar import PillarCachePtr
-    from qspec.real_modes import ModeEngine
+    from qspec.real_modes import ModeEngine,REFILL_PER_EVENT
+    if cfg.get('refill_policy',REFILL_PER_EVENT)!=REFILL_PER_EVENT:raise ValueError('Unknown refill policy')
     from qspec.real_trace import save_trace,summarize_real
     from qspec.real_workload import grade_completion
     from qspec.w4_preflight import integration_preflight
@@ -80,7 +81,7 @@ def main():
         engine=ModeEngine(model,kv_pool,workload,unit['arm'],unit['batch'],unit['k'],kwargs,cfg['arm_seconds'],
             selection_sink=None if cfg['timing_only'] else lambda event:atomic_json(a.out/'selection_progress.json',event),
             timing_only=cfg['timing_only'],profile_components=cfg['profile_components'],
-            alternate_budget=bool(cfg.get('budget_policy')),**plan['overhead']);state['engine']=engine
+            alternate_budget=bool(cfg.get('budget_policy')),refill_chunk_per_event=cfg.get('refill_policy')==REFILL_PER_EVENT,**plan['overhead']);state['engine']=engine
         engine.run();return engine.completed
     native.run_base_scheduler=run;native.run_spec_scheduler=run
     def timeout(*ignored):raise TimeoutError('Allocation interruption; partial arm cannot publish primary metrics')
@@ -176,6 +177,11 @@ def main():
     result['capacity_check']=state['capacity'];result['cap_label']='cap '+str(workload['sampling']['max_new_tokens'])
     if cfg.get('budget_policy'):
         result['draft_attention']['budget_policy']=cfg['budget_policy']
+    if cfg.get('refill_policy'):
+        result['refill_policy']=cfg['refill_policy'];result['refill_events']=engine.refill_events
+    # Instrumented runs recompute the reference warp for every warped row and the full-row draw for every sampled row (async asserts).
+    result['fast_path_reference_checks']=dict(status='disabled' if cfg['timing_only'] else 'PASS',warped_rows=getattr(engine.sampler,'warp_reference_rows',0),
+        sampled_rows=getattr(engine.sampler,'cdf_reference_rows',0))
     result['throughput_evidence']='diagnostic_profile_only' if cfg['profile_components'] else ('candidate_pending_seeded_parity' if cfg['timing_only'] else 'instrumented')
     result['q_sentinel']['policy']='DISABLED in timing-only mode' if cfg['timing_only'] else result['q_sentinel']['policy']
     atomic_json(a.out/'profile.json',engine.profile_summary)

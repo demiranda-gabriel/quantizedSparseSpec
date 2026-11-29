@@ -3,17 +3,22 @@
 The first surviving sorted probability crosses 0.05 in at most 151936
 entries. Even allowing 2% relative FP32 summation error, it exceeds 2^-24.
 Renormalization after masking only increases it (with ample rounding margin).
-Every positive output is therefore a multiple of 2^-47. In <=16 normalized
-rows every sum fits in the 53-bit FP64 significand, irrespective of scan
+Every positive output is therefore a multiple of 2^-47. In <=32 normalized
+rows every partial sum is below 2^6, so it needs at most the 53 bits from
+2^5 down to 2^-47 and fits the FP64 significand, irrespective of scan
 order. Subtracting preceding rows recovers each original CDF exactly.
+(P7 raised the row limit from 16 to 32 with this same argument.)
 Residual distributions do not have this lower bound and use the original scan.
 """
 import torch
 from .real_sampling import _probabilities, _require, _uniforms, sample_uniform
 
 
+MAX_ROWS = 32
+
+
 def warped_sample_uniform(probs, uniforms, *, validate=True):
-    if (probs.ndim != 2 or probs.shape[1] != 151936 or not 1 < probs.shape[0] <= 16
+    if (probs.ndim != 2 or probs.shape[1] != 151936 or not 1 < probs.shape[0] <= MAX_ROWS
             or probs.dtype != torch.float32 or probs.device.type != 'cuda'):
         return sample_uniform(probs, uniforms, validate=validate)
     if validate:
