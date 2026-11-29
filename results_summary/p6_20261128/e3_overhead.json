@@ -1,0 +1,370 @@
+[
+ {
+  "load": 8,
+  "repeat": 1,
+  "matched_load_seconds": 68.00446271616966,
+  "matched_load_predicted_seconds": 67.76237600488119,
+  "matched_load_overhead_fraction": 0.003572582981314465,
+  "control_rate_at_load": {
+   "off": 523.9869501479661,
+   "full:4": 696.0065552028113,
+   "full:6": 712.1174857436073,
+   "sparse:4": 689.4818664774817,
+   "sparse:6": 693.7249066385158
+  },
+  "forced_seconds": 84.72944234870374,
+  "predicted_seconds": 89.60411172320529,
+  "overhead_fraction": -0.05440229561741339,
+  "switches": 298,
+  "transitional_rounds": 66,
+  "seconds_per_switch": -0.01635795092114614,
+  "forced_tps": 534.6901707856348,
+  "control_tps": {
+   "off": 427.9094526560189,
+   "full:4": 616.2178874841916,
+   "full:6": 625.7448140172274,
+   "sparse:4": 594.4809254264005,
+   "sparse:6": 579.4451841914916
+  },
+  "tokens_by_setting": {
+   "off": 22035,
+   "full:6": 10518,
+   "sparse:6": 2928,
+   "sparse:4": 5391,
+   "full:4": 4424
+  },
+  "first_round_after_switch": {
+   "full:4 <- off": {
+    "rounds": 26,
+    "first_round_ms": 55.14183866146665,
+    "steady_round_ms": 54.0271651186049,
+    "extra_ms": 1.1146735428617522
+   },
+   "full:4 <- sparse:4": {
+    "rounds": 26,
+    "first_round_ms": 54.05330292593975,
+    "steady_round_ms": 54.0271651186049,
+    "extra_ms": 0.026137807334847274
+   },
+   "full:6 <- full:4": {
+    "rounds": 26,
+    "first_round_ms": 71.46400553532519,
+    "steady_round_ms": 71.76750579256883,
+    "extra_ms": -0.30350025724364127
+   },
+   "full:6 <- off": {
+    "rounds": 27,
+    "first_round_ms": 72.00393963743139,
+    "steady_round_ms": 71.76750579256883,
+    "extra_ms": 0.23643384486256303
+   },
+   "off <- full:6": {
+    "rounds": 24,
+    "first_round_ms": 244.26736729219556,
+    "steady_round_ms": 243.86023389467715,
+    "extra_ms": 0.40713339751841104
+   },
+   "off <- sparse:4": {
+    "rounds": 24,
+    "first_round_ms": 243.62628491750607,
+    "steady_round_ms": 243.86023389467715,
+    "extra_ms": -0.23394897717107788
+   },
+   "sparse:4 <- full:4": {
+    "rounds": 25,
+    "first_round_ms": 53.130400478839874,
+    "steady_round_ms": 53.13022478826736,
+    "extra_ms": 0.00017569057250699238
+   },
+   "sparse:4 <- sparse:6": {
+    "rounds": 26,
+    "first_round_ms": 53.13930416909548,
+    "steady_round_ms": 53.13022478826736,
+    "extra_ms": 0.009079380828114214
+   },
+   "sparse:6 <- full:6": {
+    "rounds": 26,
+    "first_round_ms": 69.78646329102608,
+    "steady_round_ms": 69.49271308258176,
+    "extra_ms": 0.29375020844432664
+   }
+  },
+  "note": "Off boundaries are 16 steps long, so \"first round\" for off is a 16-step block including the drain; a switch to sparse is preceded by a transitional full-attention round, counted under full."
+ },
+ {
+  "load": 8,
+  "repeat": 2,
+  "matched_load_seconds": 68.0048903292045,
+  "matched_load_predicted_seconds": 67.77692007403854,
+  "matched_load_overhead_fraction": 0.00336353813240442,
+  "control_rate_at_load": {
+   "off": 523.2513774416723,
+   "full:4": 696.5000245158512,
+   "full:6": 711.5887063923874,
+   "sparse:4": 683.6453759116375,
+   "sparse:6": 693.9172736986528
+  },
+  "forced_seconds": 82.6156264776364,
+  "predicted_seconds": 88.29709920189963,
+  "overhead_fraction": -0.06434495329537393,
+  "switches": 290,
+  "transitional_rounds": 65,
+  "seconds_per_switch": -0.019591285256080105,
+  "forced_tps": 544.2917026377852,
+  "control_tps": {
+   "off": 427.3743560746974,
+   "full:4": 616.9958818194131,
+   "full:6": 625.0840842219409,
+   "sparse:4": 617.2210526117628,
+   "sparse:6": 620.3093471718183
+  },
+  "tokens_by_setting": {
+   "off": 21804,
+   "full:6": 10557,
+   "sparse:6": 2945,
+   "sparse:4": 5284,
+   "full:4": 4369
+  },
+  "first_round_after_switch": {
+   "full:4 <- off": {
+    "rounds": 26,
+    "first_round_ms": 55.2876078738616,
+    "steady_round_ms": 54.158347366633365,
+    "extra_ms": 1.1292605072282385
+   },
+   "full:4 <- sparse:4": {
+    "rounds": 26,
+    "first_round_ms": 54.150295408012774,
+    "steady_round_ms": 54.158347366633365,
+    "extra_ms": -0.008051958620587663
+   },
+   "full:6 <- full:4": {
+    "rounds": 25,
+    "first_round_ms": 71.74059957265854,
+    "steady_round_ms": 71.87209227157913,
+    "extra_ms": -0.1314926989205989
+   },
+   "full:6 <- off": {
+    "rounds": 25,
+    "first_round_ms": 72.18566872179508,
+    "steady_round_ms": 71.87209227157913,
+    "extra_ms": 0.3135764502159438
+   },
+   "off <- full:6": {
+    "rounds": 25,
+    "first_round_ms": 244.7659783065319,
+    "steady_round_ms": 243.98658761397155,
+    "extra_ms": 0.7793906925603611
+   },
+   "off <- sparse:4": {
+    "rounds": 24,
+    "first_round_ms": 244.14350950003913,
+    "steady_round_ms": 243.98658761397155,
+    "extra_ms": 0.15692188606758473
+   },
+   "sparse:4 <- full:4": {
+    "rounds": 26,
+    "first_round_ms": 53.283177101268215,
+    "steady_round_ms": 53.23889150690192,
+    "extra_ms": 0.04428559436629731
+   },
+   "sparse:4 <- sparse:6": {
+    "rounds": 26,
+    "first_round_ms": 53.26670898984258,
+    "steady_round_ms": 53.23889150690192,
+    "extra_ms": 0.02781748294065911
+   },
+   "sparse:6 <- full:6": {
+    "rounds": 26,
+    "first_round_ms": 70.01273656407228,
+    "steady_round_ms": 69.62114085371678,
+    "extra_ms": 0.3915957103555051
+   }
+  },
+  "note": "Off boundaries are 16 steps long, so \"first round\" for off is a 16-step block including the drain; a switch to sparse is preceded by a transitional full-attention round, counted under full."
+ },
+ {
+  "load": 32,
+  "repeat": 1,
+  "matched_load_seconds": 78.80457389075309,
+  "matched_load_predicted_seconds": 78.18160669853772,
+  "matched_load_overhead_fraction": 0.007968206570855951,
+  "control_rate_at_load": {
+   "off": 1628.716623306685,
+   "full:4": 1751.5307897142595,
+   "full:6": 1764.0869046449516,
+   "sparse:4": 1792.8079362968065,
+   "sparse:6": 1796.4677728548863
+  },
+  "forced_seconds": 111.45216730609536,
+  "predicted_seconds": 111.7047317601789,
+  "overhead_fraction": -0.002261000497505994,
+  "switches": 297,
+  "transitional_rounds": 66,
+  "seconds_per_switch": -0.0008503853672846469,
+  "forced_tps": 1502.9317423676434,
+  "control_tps": {
+   "off": 1425.6504587499974,
+   "full:4": 1567.5812836879263,
+   "full:6": 1568.1910253079798,
+   "sparse:4": 1584.9706045280047,
+   "sparse:6": 1571.2584590508543
+  },
+  "tokens_by_setting": {
+   "off": 79325,
+   "full:6": 40224,
+   "sparse:6": 10824,
+   "sparse:4": 20325,
+   "full:4": 16775
+  },
+  "first_round_after_switch": {
+   "full:4 <- off": {
+    "rounds": 21,
+    "first_round_ms": 87.57506483899695,
+    "steady_round_ms": 84.83948283828795,
+    "extra_ms": 2.7355820007090026
+   },
+   "full:4 <- sparse:4": {
+    "rounds": 20,
+    "first_round_ms": 84.86326173879206,
+    "steady_round_ms": 84.83948283828795,
+    "extra_ms": 0.023778900504117795
+   },
+   "full:6 <- full:4": {
+    "rounds": 21,
+    "first_round_ms": 114.91739275377421,
+    "steady_round_ms": 114.88280787142281,
+    "extra_ms": 0.034584882351404445
+   },
+   "full:6 <- off": {
+    "rounds": 20,
+    "first_round_ms": 115.21110022440553,
+    "steady_round_ms": 114.88280787142281,
+    "extra_ms": 0.3282923529827203
+   },
+   "off <- full:6": {
+    "rounds": 18,
+    "first_round_ms": 313.31594024474424,
+    "steady_round_ms": 309.5249618077046,
+    "extra_ms": 3.790978437039627
+   },
+   "off <- sparse:4": {
+    "rounds": 19,
+    "first_round_ms": 309.2059725895524,
+    "steady_round_ms": 309.5249618077046,
+    "extra_ms": -0.31898921815221026
+   },
+   "sparse:4 <- full:4": {
+    "rounds": 19,
+    "first_round_ms": 79.8063149283591,
+    "steady_round_ms": 79.82280632601149,
+    "extra_ms": -0.016491397652390605
+   },
+   "sparse:4 <- sparse:6": {
+    "rounds": 20,
+    "first_round_ms": 79.72264108248055,
+    "steady_round_ms": 79.82280632601149,
+    "extra_ms": -0.10016524353094469
+   },
+   "sparse:6 <- full:6": {
+    "rounds": 19,
+    "first_round_ms": 105.93961541982074,
+    "steady_round_ms": 105.16071878373623,
+    "extra_ms": 0.7788966360845057
+   }
+  },
+  "note": "Off boundaries are 16 steps long, so \"first round\" for off is a 16-step block including the drain; a switch to sparse is preceded by a transitional full-attention round, counted under full."
+ },
+ {
+  "load": 32,
+  "repeat": 2,
+  "matched_load_seconds": 78.35344951972365,
+  "matched_load_predicted_seconds": 77.77373925148845,
+  "matched_load_overhead_fraction": 0.0074538047651362405,
+  "control_rate_at_load": {
+   "off": 1629.0854074902013,
+   "full:4": 1751.6058756904947,
+   "full:6": 1763.5731390845815,
+   "sparse:4": 1804.352773788499,
+   "sparse:6": 1805.9415044486168
+  },
+  "forced_seconds": 111.6757898721844,
+  "predicted_seconds": 111.64704708664392,
+  "overhead_fraction": 0.00025744331167287804,
+  "switches": 295,
+  "transitional_rounds": 66,
+  "seconds_per_switch": 9.743317132363708e-05,
+  "forced_tps": 1499.653597182336,
+  "control_tps": {
+   "off": 1426.0374715889186,
+   "full:4": 1568.0261848327732,
+   "full:6": 1567.8321607607343,
+   "sparse:4": 1600.2115296297507,
+   "sparse:6": 1557.2482015717057
+  },
+  "tokens_by_setting": {
+   "off": 79832,
+   "full:6": 40068,
+   "sparse:6": 10806,
+   "sparse:4": 20187,
+   "full:4": 16550
+  },
+  "first_round_after_switch": {
+   "full:4 <- off": {
+    "rounds": 20,
+    "first_round_ms": 87.59643891826272,
+    "steady_round_ms": 84.81817340943962,
+    "extra_ms": 2.7782655088230968
+   },
+   "full:4 <- sparse:4": {
+    "rounds": 22,
+    "first_round_ms": 84.68591705472632,
+    "steady_round_ms": 84.81817340943962,
+    "extra_ms": -0.13225635471329766
+   },
+   "full:6 <- full:4": {
+    "rounds": 21,
+    "first_round_ms": 114.69995177217892,
+    "steady_round_ms": 115.46990653499961,
+    "extra_ms": -0.7699547628206849
+   },
+   "full:6 <- off": {
+    "rounds": 20,
+    "first_round_ms": 115.16342982649803,
+    "steady_round_ms": 115.46990653499961,
+    "extra_ms": -0.3064767085015768
+   },
+   "off <- full:6": {
+    "rounds": 18,
+    "first_round_ms": 310.90279021817776,
+    "steady_round_ms": 309.34138629924166,
+    "extra_ms": 1.5614039189361106
+   },
+   "off <- sparse:4": {
+    "rounds": 19,
+    "first_round_ms": 308.4384558330241,
+    "steady_round_ms": 309.34138629924166,
+    "extra_ms": -0.9029304662175885
+   },
+   "sparse:4 <- full:4": {
+    "rounds": 21,
+    "first_round_ms": 80.01537962506215,
+    "steady_round_ms": 79.7116767839882,
+    "extra_ms": 0.3037028410739634
+   },
+   "sparse:4 <- sparse:6": {
+    "rounds": 20,
+    "first_round_ms": 80.14699541963637,
+    "steady_round_ms": 79.7116767839882,
+    "extra_ms": 0.43531863564817697
+   },
+   "sparse:6 <- full:6": {
+    "rounds": 19,
+    "first_round_ms": 105.77267452486251,
+    "steady_round_ms": 105.415608578672,
+    "extra_ms": 0.3570659461905046
+   }
+  },
+  "note": "Off boundaries are 16 steps long, so \"first round\" for off is a 16-step block including the drain; a switch to sparse is preceded by a transitional full-attention round, counted under full."
+ }
+]

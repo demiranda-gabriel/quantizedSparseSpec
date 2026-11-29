@@ -1,0 +1,474 @@
+{
+ "e1_profile_b32_c1024_r1_base": {
+  "seconds": 41.3100337270007,
+  "tokens": 65536,
+  "E_R": null,
+  "iteration_wall_total": 41.09114607353695,
+  "phases": {
+   "prefill": {
+    "iterations": 64,
+    "wall_seconds": 2.1760133190255146,
+    "mean_ms": 34.000208109773666,
+    "share": 0.052955770937401184,
+    "components_ms_per_iteration": {
+     "update_requests": {
+      "host": 13.758808641341602,
+      "cuda": 0.0
+     },
+     "model_forward": {
+      "host": 8.088414032044966,
+      "cuda": 19.167056053876866
+     },
+     "sampling_warp": {
+      "host": 6.669806875834183,
+      "cuda": 10.18940813746303
+     },
+     "categorical_cdf": {
+      "host": 3.7942838589515304,
+      "cuda": 3.1373761016875514
+     },
+     "model_register": {
+      "host": 0.5822319371873164,
+      "cuda": 0.0
+     },
+     "collect_normal": {
+      "host": 0.3534046390996082,
+      "cuda": 0.0
+     },
+     "support_materialize": {
+      "host": 0.3310102506475232,
+      "cuda": 0.0
+     },
+     "prepare_inputs": {
+      "host": 0.23185145118986838,
+      "cuda": 0.0
+     },
+     "support_snapshot": {
+      "host": 0.07554125022579683,
+      "cuda": 0.06844799942336975
+     },
+     "rng_pack_h2d": {
+      "host": 0.015582123523927294,
+      "cuda": 0.023136000323574987
+     },
+     "cpu_rng": {
+      "host": 0.014055548490432557,
+      "cuda": 0.0
+     },
+     "cheap_capacity_guards": {
+      "host": 0.009667546237324132,
+      "cuda": 0.0
+     },
+     "intrinsic_score_snapshot": {
+      "host": 0.004622936103260145,
+      "cuda": 0.003264000104536538
+     },
+     "retire": {
+      "host": 0.0017215315892826766,
+      "cuda": 0.0
+     }
+    }
+   },
+   "normal": {
+    "iterations": 2048,
+    "wall_seconds": 38.91513275451143,
+    "mean_ms": 19.001529665288786,
+    "share": 0.9470442290625988,
+    "components_ms_per_iteration": {
+     "forward_stream_wait": {
+      "host": 14.786821249543891,
+      "cuda": 0.0
+     },
+     "collect_normal": {
+      "host": 1.032443248689674,
+      "cuda": 0.0
+     },
+     "model_register": {
+      "host": 0.6205482759185088,
+      "cuda": 0.0
+     },
+     "support_materialize": {
+      "host": 0.6128375801637276,
+      "cuda": 0.0
+     },
+     "categorical_cdf": {
+      "host": 0.4819940459839245,
+      "cuda": 0.6716854942787779
+     },
+     "sampling_warp": {
+      "host": 0.37012727264595924,
+      "cuda": 1.7498969804145867
+     },
+     "prepare_inputs": {
+      "host": 0.29328936507511116,
+      "cuda": 0.0
+     },
+     "metadata_device_multistream_enqueue": {
+      "host": 0.19113018326777365,
+      "cuda": 0.0
+     },
+     "cpu_rng": {
+      "host": 0.1888272021517423,
+      "cuda": 0.0
+     },
+     "support_snapshot": {
+      "host": 0.14045646922511423,
+      "cuda": 0.2810205002024278
+     },
+     "model_forward": {
+      "host": 0.07317300442366559,
+      "cuda": 16.28808201523498
+     },
+     "metadata_host": {
+      "host": 0.05875719858750017,
+      "cuda": 0.0
+     },
+     "update_requests": {
+      "host": 0.053383546372742785,
+      "cuda": 0.0
+     },
+     "rng_pack_h2d": {
+      "host": 0.0387469569602672,
+      "cuda": 0.054467999832922685
+     },
+     "cheap_capacity_guards": {
+      "host": 0.0174027464225901,
+      "cuda": 0.0
+     },
+     "intrinsic_score_snapshot": {
+      "host": 0.004385574158050076,
+      "cuda": 0.0030100001002893607
+     },
+     "retire": {
+      "host": 0.0017151216553656923,
+      "cuda": 0.0
+     }
+    }
+   }
+  }
+ },
+ "e1_profile_b32_c1024_r1_full4": {
+  "seconds": 50.177100095985224,
+  "tokens": 66550,
+  "E_R": 4.698600113122172,
+  "iteration_wall_total": 49.853133656521095,
+  "phases": {
+   "prefill": {
+    "iterations": 483,
+    "wall_seconds": 10.564813192788279,
+    "mean_ms": 21.873319239727284,
+    "share": 0.21191873846041243,
+    "components_ms_per_iteration": {
+     "model_forward": {
+      "host": 15.242943637107748,
+      "cuda": 19.173395107498354
+     },
+     "update_requests": {
+      "host": 4.602594500432644,
+      "cuda": 0.0
+     },
+     "sampling_warp": {
+      "host": 0.6042348672144161,
+      "cuda": 1.4735614405038666
+     },
+     "model_register": {
+      "host": 0.5604674755600445,
+      "cuda": 0.0
+     },
+     "prepare_inputs": {
+      "host": 0.2743422015069735,
+      "cuda": 0.0
+     },
+     "categorical_cdf": {
+      "host": 0.19915171882752752,
+      "cuda": 0.08105500569995153
+     },
+     "collect_normal": {
+      "host": 0.02780219869722861,
+      "cuda": 0.0
+     },
+     "selection_total": {
+      "host": 0.022848877153411416,
+      "cuda": 0.0
+     },
+     "support_snapshot": {
+      "host": 0.02207088801917267,
+      "cuda": 0.018836935530908355
+     },
+     "support_materialize": {
+      "host": 0.020169306222993424,
+      "cuda": 0.0
+     },
+     "selection_guards": {
+      "host": 0.009434137097608075,
+      "cuda": 0.0
+     },
+     "cheap_capacity_guards": {
+      "host": 0.005508318756018643,
+      "cuda": 0.0
+     },
+     "intrinsic_score_snapshot": {
+      "host": 0.004789565316754283,
+      "cuda": 0.0030592796036020904
+     },
+     "rng_pack_h2d": {
+      "host": 0.004595353708681545,
+      "cuda": 0.006869068411689861
+     },
+     "cpu_rng": {
+      "host": 0.0031009068429146123,
+      "cuda": 0.0
+     },
+     "retire": {
+      "host": 0.0016589832924090433,
+      "cuda": 0.0
+     }
+    }
+   },
+   "draft": {
+    "iterations": 1768,
+    "wall_seconds": 18.23151104457793,
+    "mean_ms": 10.311940636073489,
+    "share": 0.3657044142939876,
+    "components_ms_per_iteration": {
+     "forward_stream_wait": {
+      "host": 5.753185672439767,
+      "cuda": 0.0
+     },
+     "q_sentinel_snapshot": {
+      "host": 0.9067156977966803,
+      "cuda": 0.20216470386209362
+     },
+     "model_register": {
+      "host": 0.6647749634045313,
+      "cuda": 0.0
+     },
+     "prepare_inputs": {
+      "host": 0.6297638307648713,
+      "cuda": 0.0
+     },
+     "categorical_cdf": {
+      "host": 0.501979060317769,
+      "cuda": 0.6842179189507868
+     },
+     "sampling_warp": {
+      "host": 0.3789137375680098,
+      "cuda": 1.768749173410358
+     },
+     "update_requests": {
+      "host": 0.28983597889343987,
+      "cuda": 0.0
+     },
+     "cpu_rng": {
+      "host": 0.194779208008457,
+      "cuda": 0.0
+     },
+     "metadata_device_multistream_enqueue": {
+      "host": 0.15115013023892657,
+      "cuda": 0.0
+     },
+     "scatter_token_probs": {
+      "host": 0.1161029284550783,
+      "cuda": 0.18955529402789756
+     },
+     "model_forward": {
+      "host": 0.07597361082551954,
+      "cuda": 9.555227224103989
+     },
+     "metadata_host": {
+      "host": 0.04553702286625285,
+      "cuda": 0.0
+     },
+     "rng_pack_h2d": {
+      "host": 0.03860364253901375,
+      "cuda": 0.05452220804559465
+     },
+     "cheap_capacity_guards": {
+      "host": 0.02545512191676303,
+      "cuda": 0.0
+     },
+     "selection_total": {
+      "host": 0.023985778524675216,
+      "cuda": 0.0
+     },
+     "selection_guards": {
+      "host": 0.01141054370615429,
+      "cuda": 0.0
+     },
+     "collect_normal": {
+      "host": 0.01005440471629081,
+      "cuda": 0.0
+     },
+     "intrinsic_score_snapshot": {
+      "host": 0.004693314284813165,
+      "cuda": 0.0030181358474343245
+     },
+     "retire": {
+      "host": 0.0015958547306392443,
+      "cuda": 0.0
+     }
+    }
+   },
+   "verify": {
+    "iterations": 442,
+    "wall_seconds": 5.076365993998479,
+    "mean_ms": 11.484990936648142,
+    "share": 0.10182641735168957,
+    "components_ms_per_iteration": {
+     "forward_stream_wait": {
+      "host": 7.700063834863407,
+      "cuda": 0.0
+     },
+     "model_register": {
+      "host": 0.7467161497544725,
+      "cuda": 0.0
+     },
+     "categorical_cdf": {
+      "host": 0.5067061025510243,
+      "cuda": 0.7066318276780763
+     },
+     "prepare_inputs": {
+      "host": 0.3885997847650765,
+      "cuda": 0.0
+     },
+     "sampling_warp": {
+      "host": 0.35473133066755497,
+      "cuda": 6.918438230704396
+     },
+     "update_requests": {
+      "host": 0.32481157728702637,
+      "cuda": 0.0
+     },
+     "metadata_device_multistream_enqueue": {
+      "host": 0.19671000385914014,
+      "cuda": 0.0
+     },
+     "cpu_rng": {
+      "host": 0.1910432196818545,
+      "cuda": 0.0
+     },
+     "scatter_token_probs": {
+      "host": 0.14862730415386244,
+      "cuda": 0.24005046109268544
+     },
+     "support_snapshot": {
+      "host": 0.14800878908807555,
+      "cuda": 1.2633518743838652
+     },
+     "metadata_host": {
+      "host": 0.11709451324325391,
+      "cuda": 0.0
+     },
+     "model_forward": {
+      "host": 0.07723862884989707,
+      "cuda": 20.983759306135205
+     },
+     "rng_pack_h2d": {
+      "host": 0.03935840405940976,
+      "cuda": 0.05520333040387649
+     },
+     "selection_total": {
+      "host": 0.02454501231426449,
+      "cuda": 0.0
+     },
+     "cheap_capacity_guards": {
+      "host": 0.012415869881049204,
+      "cuda": 0.0
+     },
+     "selection_guards": {
+      "host": 0.011893599733975779,
+      "cuda": 0.0
+     },
+     "collect_normal": {
+      "host": 0.009553054544118094,
+      "cuda": 0.0
+     },
+     "intrinsic_score_snapshot": {
+      "host": 0.004643785195189162,
+      "cuda": 0.0029978643522315376
+     },
+     "retire": {
+      "host": 0.001599435966853811,
+      "cuda": 0.0
+     }
+    }
+   },
+   "stall": {
+    "iterations": 442,
+    "wall_seconds": 15.980443425156409,
+    "mean_ms": 36.15484937818192,
+    "share": 0.32055042989391036,
+    "components_ms_per_iteration": {
+     "forward_stream_wait": {
+      "host": 27.92193034660636,
+      "cuda": 0.0
+     },
+     "update_requests": {
+      "host": 8.144296304919605,
+      "cuda": 0.0
+     },
+     "support_materialize": {
+      "host": 2.2177055324807053,
+      "cuda": 0.0
+     },
+     "rejection_math": {
+      "host": 2.0057577509443565,
+      "cuda": 2.536123689483193
+     },
+     "q_sentinel_check": {
+      "host": 0.7318771382102667,
+      "cuda": 0.8378451400482816
+     },
+     "probability_checks": {
+      "host": 0.607293913084529,
+      "cuda": 1.2750606931981998
+     },
+     "categorical_cdf": {
+      "host": 0.5426458453804853,
+      "cuda": 0.6867147770402663
+     },
+     "first_reject_d2h": {
+      "host": 0.5325693861666722,
+      "cuda": 0.0
+     },
+     "cpu_rng": {
+      "host": 0.3740797192674779,
+      "cuda": 0.0
+     },
+     "gather_token_probs": {
+      "host": 0.1551415138468104,
+      "cuda": 0.2571398371754726
+     },
+     "copy_token_probs": {
+      "host": 0.1481947822525794,
+      "cuda": 0.20594215214387304
+     },
+     "rng_pack_h2d": {
+      "host": 0.06726994803407108,
+      "cuda": 0.09618649667137354
+     },
+     "selection_total": {
+      "host": 0.02653742288355189,
+      "cuda": 0.0
+     },
+     "selection_guards": {
+      "host": 0.01509808120054374,
+      "cuda": 0.0
+     },
+     "collect_normal": {
+      "host": 0.010524168573699184,
+      "cuda": 0.0
+     },
+     "cheap_capacity_guards": {
+      "host": 0.009156669064939055,
+      "cuda": 0.0
+     },
+     "retire": {
+      "host": 0.0019492689473765198,
+      "cuda": 0.0
+     }
+    }
+   }
+  }
+ }
+}

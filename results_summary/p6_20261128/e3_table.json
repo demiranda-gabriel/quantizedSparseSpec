@@ -1,0 +1,288 @@
+{
+ "controller": {
+  "type": "table",
+  "rows": [
+   {
+    "max_active": 6,
+    "max_context": null,
+    "setting": "full:6"
+   },
+   {
+    "max_active": 12,
+    "max_context": null,
+    "setting": "full:6"
+   },
+   {
+    "max_active": 24,
+    "max_context": null,
+    "setting": "full:6"
+   },
+   {
+    "max_active": null,
+    "max_context": null,
+    "setting": "sparse:6"
+   }
+  ]
+ },
+ "rule": "Freeze the E3 lookup table from adaptive-engine calibration runs on TRAINING traces (problems disjoint from eval_a / eval_b).\n\nRule, declared before the calibration data at 4/8/16 active were seen:\n  * load bins: active <= 6 -> level 4; <= 12 -> level 8; <= 24 -> level 16; else level 32 (declared extrapolation above 32: level 32);\n  * score of a setting in a cell = tokens / seconds summed over that cell's round boundaries with occupancy equal to the level\n    (admission prefill inside a boundary is counted), over every available repeat;\n  * context bins (median cached context of the active requests): < 768, 768-1535, >= 1536. A context split is used at a level only\n    if, in every repeat separately, the best setting differs between bins and the split gains at least 1% over the best single\n    setting of that level; otherwise the level uses one setting chosen on all its boundaries;\n    Target-only (\"off\") boundaries last until a completion, so \"off\" is scored per level only and context bins compare the\n    four speculative settings (measurement limitation found when the rule was first run; \"off\" is not competitive at any level);\n  * ties: settings within 1% of the cell maximum are tied; among tied settings prefer the one tied in the most cells, then full\n    attention over sparse (no transitional round), then the longer draft; \"off\" only if strictly best by more than 1%.\n",
+ "repeats": [
+  1,
+  2
+ ],
+ "levels": {
+  "4": {
+   "scores": {
+    "off": 271.3930797066583,
+    "full:4": 375.18602060993015,
+    "full:6": 383.04756767732124,
+    "sparse:4": 366.2298961974439,
+    "sparse:6": 373.9353462842123
+   },
+   "tied": [
+    "full:6"
+   ],
+   "choice": "full:6",
+   "overall_run_tps": {
+    "off": [
+     224.47282941516022,
+     221.04745189464236
+    ],
+    "full:4": [
+     314.91652549734255,
+     314.8785638491308
+    ],
+    "full:6": [
+     323.7355486931233,
+     323.68214353523064
+    ],
+    "sparse:4": [
+     300.3553210381827,
+     290.7807886594895
+    ],
+    "sparse:6": [
+     307.9054851757537,
+     308.90286332896557
+    ]
+   }
+  },
+  "8": {
+   "scores": {
+    "off": 523.618905464317,
+    "full:4": 696.2532024227738,
+    "full:6": 711.8529978709101,
+    "sparse:4": 686.5383675922632,
+    "sparse:6": 693.8207917187248
+   },
+   "tied": [
+    "full:6"
+   ],
+   "choice": "full:6",
+   "overall_run_tps": {
+    "off": [
+     427.9094526560189,
+     427.3743560746974
+    ],
+    "full:4": [
+     616.2178874841916,
+     616.9958818194131
+    ],
+    "full:6": [
+     625.7448140172274,
+     625.0840842219409
+    ],
+    "sparse:4": [
+     594.4809254264005,
+     617.2210526117628
+    ],
+    "sparse:6": [
+     579.4451841914916,
+     620.3093471718183
+    ]
+   }
+  },
+  "16": {
+   "scores": {
+    "off": 970.080747254902,
+    "full:4": 1169.3063307825705,
+    "full:6": 1196.8647554478446,
+    "sparse:4": 1166.1215971219997,
+    "sparse:6": 1178.0034481133298
+   },
+   "tied": [
+    "full:6"
+   ],
+   "choice": "full:6",
+   "overall_run_tps": {
+    "off": [
+     779.3717043763746,
+     779.7728034653102
+    ],
+    "full:4": [
+     958.9531617804392,
+     958.9096054189922
+    ],
+    "full:6": [
+     1017.8229245538987,
+     1016.675707665979
+    ],
+    "sparse:4": [
+     982.7506845801034,
+     940.1244187114125
+    ],
+    "sparse:6": [
+     996.7727987275315,
+     973.3819104508814
+    ]
+   }
+  },
+  "32": {
+   "scores": {
+    "off": 1628.9009945252021,
+    "full:4": 1751.5683318976833,
+    "full:6": 1763.829984452566,
+    "sparse:4": 1798.5801427847814,
+    "sparse:6": 1801.1912454328167
+   },
+   "tied": [
+    "sparse:4",
+    "sparse:6"
+   ],
+   "choice": "sparse:6",
+   "overall_run_tps": {
+    "off": [
+     1425.6504587499974,
+     1426.0374715889186
+    ],
+    "full:4": [
+     1567.5812836879263,
+     1568.0261848327732
+    ],
+    "full:6": [
+     1568.1910253079798,
+     1567.8321607607343
+    ],
+    "sparse:4": [
+     1584.9706045280047,
+     1600.2115296297507
+    ],
+    "sparse:6": [
+     1571.2584590508543,
+     1557.2482015717057
+    ]
+   }
+  }
+ },
+ "context_bins": [
+  [
+   0,
+   768
+  ],
+  [
+   768,
+   1536
+  ],
+  [
+   1536,
+   1000000000
+  ]
+ ],
+ "bin_scores": {
+  "4|0": {
+   "full:4": 383.41705483377115,
+   "full:6": 395.8912262586367,
+   "sparse:4": 372.2464891472974,
+   "sparse:6": 384.2738634321507
+  },
+  "4|1": {
+   "full:4": 372.2199509441069,
+   "full:6": 377.27419340767506,
+   "sparse:4": 364.2661711542387,
+   "sparse:6": 369.21341267355524
+  },
+  "4|2": {
+   "full:4": 347.33982656045436,
+   "full:6": 360.8237841135266,
+   "sparse:4": 338.46771228914514,
+   "sparse:6": 337.60614464255383
+  },
+  "8|0": {
+   "full:4": 707.6616746736605,
+   "full:6": 729.0892860533593,
+   "sparse:4": 698.3230918746225,
+   "sparse:6": 699.2669711530466
+  },
+  "8|1": {
+   "full:4": 684.1243007220421,
+   "full:6": 692.980571802494,
+   "sparse:4": 673.3822054636875,
+   "sparse:6": 687.8148850509792
+  },
+  "16|0": {
+   "full:4": 1208.1879842931019,
+   "full:6": 1225.9919926184546,
+   "sparse:4": 1183.6773445824178,
+   "sparse:6": 1194.0963636753665
+  },
+  "16|1": {
+   "full:4": 1101.7794746295076,
+   "full:6": 1139.4865531993364,
+   "sparse:4": 1131.060349047795,
+   "sparse:6": 1148.462357699809
+  },
+  "32|0": {
+   "full:4": 1831.316183562603,
+   "full:6": 1843.696279912833,
+   "sparse:4": 1853.2498089865746,
+   "sparse:6": 1856.2166259195785
+  },
+  "32|1": {
+   "full:4": 1624.7439330796478,
+   "full:6": 1638.8017322463086,
+   "sparse:4": 1708.3777933320284,
+   "sparse:6": 1723.159521227732
+  }
+ },
+ "context_splits": {
+  "4": {
+   "best_by_bin": {
+    "0": "full:6",
+    "1": "full:6",
+    "2": "full:6"
+   },
+   "consistent_in_every_repeat": true,
+   "gain": 0.0,
+   "used": false
+  },
+  "8": {
+   "best_by_bin": {
+    "0": "full:6",
+    "1": "full:6"
+   },
+   "consistent_in_every_repeat": true,
+   "gain": 0.0,
+   "used": false
+  },
+  "16": {
+   "best_by_bin": {
+    "0": "full:6",
+    "1": "sparse:6"
+   },
+   "consistent_in_every_repeat": true,
+   "gain": 0.002525132560611709,
+   "used": false
+  },
+  "32": {
+   "best_by_bin": {
+    "0": "sparse:6",
+    "1": "sparse:6"
+   },
+   "consistent_in_every_repeat": false,
+   "gain": 0.0,
+   "used": false
+  }
+ },
+ "distinct_settings": [
+  "full:6",
+  "sparse:6"
+ ]
+}

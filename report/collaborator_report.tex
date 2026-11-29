@@ -19,7 +19,7 @@
 \title{\vspace{-1.5cm}Self-speculative decoding with 4-bit weights and sparse attention on one A100:\\
 what we did and what we found}
 \author{Gabriel de Miranda\\[2pt] \small implementation and analysis with the AI coding agents Claude and Codex}
-\date{Report for collaborators, version 2 \quad 26 November 2026}
+\date{Report for collaborators, version 5 \quad 29 November 2026}
 
 \begin{document}
 \maketitle
@@ -45,7 +45,7 @@ configuration is the combination, with sparse attention keeping 20\% of the cont
 paper's 5\%: $1.30\times$ at batch 8 and $1.24\times$ at batch 16 for answers up to 4{,}096 tokens, and
 $1.34$--$1.36\times$ for answers up to 8{,}192 tokens. 4-bit weights carry most of that gain: alone they
 give $1.29\times$, $1.17\times$ and $1.26\times$ in the same three settings, which is 1\% behind the 20\%
-combination at batch 8 with short answers and 6--8\% behind in the other two. The combination was ahead in
+combination at batch 8 with answers capped at 4{,}096 tokens and 6--8\% behind in the other two. The combination was ahead in
 both runs of every setting, but the first margin is small. Sparse attention alone stays below the base
 model in every setting. Qwen3-1.7B is at break-even: the combination reaches $1.01$--$1.02\times$ at
 batch 8 and $1.11$--$1.16\times$ at batch 16 when all batch slots are counted, but $0.91\times$ and
@@ -69,6 +69,41 @@ answers up to 8{,}192 tokens, batch 8  & $0.92\times$ & $1.26\times$ & $1.33\tim
 \bottomrule
 \end{tabular}
 \end{table}
+
+\noindent\textbf{Update from Phase 3 (Section~\ref{sec:adapt}).} We then asked
+whether the decoder should change its settings while it runs. A gain of 5\% in scored throughput on
+held-out problems, the minimum we had agreed in advance as worth building, was not demonstrated: the
+held-out test was not run, and a hindsight calculation that favours switching gains 0.2--3.2\%. The useful
+outcome was a better fixed setting. Proposing 6 tokens per round instead of 4 raises the 20\% combination
+on Qwen3-8B to $1.32$--$1.33\times$, $1.26\times$ and $1.39\times$ in the three settings of
+Table~\ref{tab:headline}, whose last column it supersedes, and gives $1.41\times$ at batch 4 with answers
+up to 16{,}384 tokens (two runs each, all slots). On Qwen3-1.7B, 4 tokens per round instead of 8 is best
+and the model remains at break-even. With the output capped at 1{,}024 tokens, 4-bit weights alone beat
+the combination at batch 16. The
+setting should therefore be chosen per workload at launch, from batch size and output cap
+(Table~\ref{tab:map}). We also found why runs with sparse attention do not repeat token for token: the GPU
+routine that picks which context to keep does not break ties in a fixed way.
+
+\noindent\textbf{Update from Phase 4 (Section~\ref{sec:p4}).} Four further experiments
+asked directly when a controller that changes the setting during serving would pay. It does not, on this
+GPU and model: on held-out request traces in which the number of active requests moves between 4 and 32, a
+table-driven controller gained 0.1--0.6\% over the best fixed setting, against the 5\% we had set as the
+minimum; a perfect controller would have gained 1.1--1.6\%. Switching itself is exact by our checks and
+costs 0.8--2.0~ms. Speculation pays at every load tested, from $1.41\times$ at 4 active requests to
+$1.11\times$ at 32. \textbf{This corrects version 3,} which reported that the base model wins at batch 32
+with a 1{,}024-token cap: that loss ($0.79$--$0.88\times$) came from the way the benchmark loads replacement
+requests, not from decoding. Acceptance changes little with the kind of text (97\% per token on math and
+code, 95\% on prose for 4-bit weights alone) and not at all with temperature.
+
+\noindent\textbf{Update from Phase 5 (new in this version, Section~\ref{sec:p5}).} Three follow-up
+measurements. (1) With request loading made the same for every setting, speculation is ahead in every cell
+measured, including batch 32 with a 1{,}024-token cap ($1.06$--$1.07\times$). (2) Removing a vocabulary-wide
+sort from the sampling filters, with bitwise identical results, makes every speculative setting 6--11\%
+faster at answers up to 4{,}096 tokens and the base model 3--4\% faster; relative to the faster base model
+the 20\% combination with 6 tokens per round is now $1.38$--$1.39\times$ at batch 8 and $1.34$--$1.35\times$ at
+batch 16. (3) The two failed reference tests are explained as 16-bit rounding: Hugging Face fails the same
+test against itself, and in 32-bit arithmetic the disagreement vanishes. The tests remain failed as
+specified, and the diagnosis covers the base model of Qwen3-1.7B only.
 
 \noindent\textbf{How far to trust it.} Every entry is two runs, which gives a range and not a confidence
 interval. On Qwen3-8B the two runs of a setting agree to about 1\%; on Qwen3-1.7B they spread more.
@@ -139,6 +174,7 @@ The three sections that follow measure the three ingredients: $T_\mathrm{base}/T
 \item \textbf{Hardware:} one NVIDIA A100 with 40~GB per run.
 \item \textbf{Models:} Qwen3-1.7B with $k=8$ and Qwen3-8B with $k=4$. The larger model uses $k=4$ because an
 upstream kernel mishandles $k=8$ for its attention layout; our planner rejects that configuration.
+Section~\ref{sec:adapt} later varies $k$ on both models.
 \item \textbf{Sampling:} temperature $0.6$, top-$p$ $0.95$, top-$k$ $20$ (the settings recommended for Qwen3
 in reasoning mode).
 \item \textbf{Workload:} 30 math problems (20 from MATH-500, 10 from AIME 2024/2025), two random seeds each,
@@ -172,7 +208,7 @@ include sampling.
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.74\linewidth]{res_step}
+\includegraphics[width=0.66\linewidth]{res_step}
 \caption{Step time of the base model divided by step time of the fast model (above 1 the fast model is
 faster). Forward-pass time on the GPU in the SparseSpec engine, synthetic prompts starting at the
 indicated context length, sparse attention keeping 5\% of the context. Missing points do not fit in the
@@ -218,7 +254,7 @@ verification pass $k+1$ rows per request. We did not repeat this microbenchmark 
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.37\linewidth]{fig_marlin}
+\includegraphics[width=0.33\linewidth]{fig_marlin}
 \caption{Time of the 16-bit matrix products divided by the time of the 4-bit Marlin kernel for one layer of
 Qwen3-1.7B, against the number of token rows in the call. The shaded band marks a fast step at batch 8 to
 32.}
@@ -246,7 +282,7 @@ $$
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.76\linewidth]{res_accept}
+\includegraphics[width=0.70\linewidth]{res_accept}
 \caption{Implied per-token acceptance. ``Emulation'': Hugging Face, Qwen3-1.7B, $k=8$, 30 math problems
 (the long-context group is 8 AIME problems). ``Engine'': SparseSpec on the 60 real answers; $k=8$ for
 Qwen3-1.7B (answers up to 16{,}384 tokens) and $k=4$ for Qwen3-8B (answers up to 4{,}096 tokens). Sparse
@@ -316,7 +352,7 @@ Figure~\ref{fig:budget} uses the engine before that optimization.
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.92\linewidth]{res_effective}
+\includegraphics[width=0.84\linewidth]{res_effective}
 \caption{Throughput relative to the base model on the real workload (60 answers, batch kept full, filler
 requests included in the token count), optimized engine. Left: Qwen3-1.7B, $k=8$, answers up to 16{,}384
 tokens. Right: Qwen3-8B, $k=4$. Black ticks are the two runs behind each bar. Hatched bars: sparse
@@ -366,16 +402,16 @@ model.
 \item \textbf{With sparse attention at 5\%, the two winners win for different reasons.} The combination
 has the cheapest step ($2.5\times$) but needs $1.5$--$1.7\times$ to break even, because more of its
 tokens are rejected. 4-bit alone has a slower step ($2.0$--$2.1\times$) but breaks even at
-$1.36$--$1.45\times$. Over all slots 4-bit alone leads by 1\% at batch 8 with short answers, and the
+$1.36$--$1.45\times$. Over all slots 4-bit alone leads by 1\% at batch 8 with answers capped at 4{,}096 tokens, and the
 combination leads by 3\% at batch 16 and by 6\% with long answers (both runs give $1.33\times$ against
 $1.26\times$). On scored requests only, the first two are ties.
 \item \textbf{Sparse attention starts to pay as the cached context grows.} Going from batch 8 to batch 16,
 or from 4{,}096 to 8{,}192 tokens, slows the 4-bit-only step by 13--23\% and the combined step by only
-1--12\%. Batch 8 at 8{,}192 tokens is the longest real configuration that fits in memory. The trend
+1--12\%. Batch 8 at 8{,}192 tokens is the longest real configuration that fits in memory at batch 8 and the longest run in that phase (Phase 3 later ran 16{,}384 tokens at batch 4). The trend
 suggests a larger lead with more memory, which we could not test.
 \item \textbf{Keeping 20\% of the context puts the combination ahead in every setting.} It gives
 $1.30\times$, $1.24\times$ and $1.34$--$1.36\times$ (details below). It was ahead of 4-bit alone in both
-runs of all three settings: by 1\% over all slots at batch 8 with short answers (3\% on scored requests
+runs of all three settings: by 1\% over all slots at batch 8 with answers capped at 4{,}096 tokens (3\% on scored requests
 only) and by 6--8\% in the other two. On scored requests only the 20\% combination gives $1.30$--$1.31$,
 $1.25$--$1.26$ and $1.32$--$1.34\times$, and 4-bit alone $1.27$, $1.19$ and $1.23\times$. The lead is
 therefore consistent but small where the cached context is small, and 4-bit alone remains the simpler
@@ -409,7 +445,7 @@ was not tried on Qwen3-1.7B.
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.8\linewidth]{res_budget}
+\includegraphics[width=0.72\linewidth]{res_budget}
 \caption{Qwen3-8B, batch 8, engine before optimization, one run per point (the earlier sweep). Left:
 end-to-end speedup against the share of its context each request attends to in a fast step; the rightmost
 point is full attention (for 16-bit weights that is the base model itself). Right: implied per-token
@@ -464,10 +500,12 @@ the replay also changes how the cache was built.
 \item \textbf{The 4-bit-only variant on Qwen3-8B} has the sampler and replay checks above, not the
 frozen-state comparison or a reference test.
 \item \textbf{Run-to-run reproducibility} of variants with sparse attention: they are not reproducible
-token for token, whereas the base model and the 4-bit-only variant are.
+token for token, whereas the base model and the 4-bit-only variant are. Phase 3 found the cause
+(Section~\ref{sec:adapt}).
 \end{itemize}
 In short: we found no error in the speculative logic, and we cannot certify that any mode of this engine,
-speculative or not, samples from exactly the distribution of a reference implementation.
+speculative or not, samples from exactly the distribution of a reference implementation. Phase 5
+(Section~\ref{sec:p5}) later traced the two failures to 16-bit rounding that depends on call shape.
 
 \paragraph{Audit on the optimized loop.}
 An audit of sampled verification steps on the optimized loop (Qwen3-8B, batch 8, answers up to 4{,}096
@@ -494,40 +532,689 @@ answers cut off); at 4{,}096 tokens 19 to 25 of 60 for every model, and on Qwen3
 every model. These capped scores are descriptive and cannot show equivalence.
 
 %---------------------------------------------------------------------
+\section{Phase 3: can the speculation adapt?}
+\label{sec:adapt}
+
+\paragraph{The question.}
+Every result so far uses one setting for a whole run. Yet the best setting plausibly depends on the
+situation: 4-bit weights help most while the cached context is small, sparse attention helps more as it
+grows (Section~\ref{sec:step}), and the context of a request grows as its answer gets longer. A decoder
+that changes its setting along the way might therefore beat every fixed setting. We considered three
+controls, in order of the engineering they need. The first is \textbf{the share of context kept by sparse
+attention}: keeping more makes a fast step slower but gets more of its tokens accepted. The second is
+\textbf{the draft length}, the number $k$ of tokens the fast model proposes per round: a longer draft
+spreads one verification over more tokens, but every token after the first rejection is wasted. The third
+is \textbf{the draft type}: 4-bit weights alone, or 4-bit weights with sparse attention.
+
+\paragraph{The plan and its gate.}
+A controller costs days of engine work per control, so we agreed on a rule before measuring. Measure fixed
+settings first and record every round. Then build a control only if it is predicted to add at least 5\% in
+scored tokens per second over the best setting without it, where that setting is chosen on one half of the
+problems, the gain is measured on the other half (``held-out''), and switching costs are included. Below,
+``all slots'' counts every output token, filler requests included, and ``scored'' counts the scored
+requests only; both use the same wall time and are divided by a base-model run of the same batch size and
+answer limit. Only the repeated headline cells have two runs; several arms below are single runs and are
+labelled as such.
+
+\paragraph{Long answers (batch 4, up to 16{,}384 tokens).}
+The 20\% combination stays ahead at 16{,}384 tokens, the longest answer limit tested at batch 4 under the
+configured memory reservation for cached context, by 3--5\% over all slots and 3--7\% on scored requests
+(Table~\ref{tab:long}; two runs for the two leading settings, one run for the other two). The lead widens
+only a little with the cache: between answer limits of 8{,}192 and 16{,}384 tokens, 4-bit weights alone go
+from $1.33$--$1.34\times$ to $1.31$--$1.33\times$ over all slots and the 20\% combination from
+$1.35$--$1.36\times$ to $1.37\times$ (scored: $1.35$--$1.36$ to $1.33$--$1.34\times$, and $1.35$--$1.37$ to
+$1.39$--$1.42\times$). The two 8{,}192 values of the combination are separate single runs against the same
+base run: the long-answer run ($1.35\times$ over all slots, $1.37\times$ scored) and the fixed-share run of
+the next paragraph ($1.36\times$, $1.35\times$). The workload is the same 30 problems with one seed each;
+24 answers were correct for the base model, 27 for 4-bit alone and 24--26 for the combination, with 3--5
+cut off (descriptive counts).
+
+\begin{table}[H]
+\centering\small
+\caption{Qwen3-8B, batch 4, answers up to 16{,}384 tokens, draft length 4, 30 scored answers: throughput
+relative to the base model of the same run. ``All slots'' counts every output token, filler requests
+included; ``scored'' counts the scored requests only. Two values are two runs. This is the original
+long-answer comparison; Table~\ref{tab:k8b} repeats draft length 4 in a later comparison with its own base
+runs, and the rates differ slightly.}
+\label{tab:long}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Fast model & all slots & scored & $\mathrm{E}[R]$ & runs\\
+\midrule
+sparse attention alone, keeping 20\% & $0.94\times$ & $0.94\times$ & 4.76 & 1\\
+4-bit weights alone & $1.31$, $1.33\times$ & $1.33$, $1.34\times$ & 4.74 & 2\\
+4-bit + sparse attention keeping 5\% & $1.34\times$ & $1.38\times$ & 4.44 & 1\\
+4-bit + sparse attention keeping 20\% & $\mathbf{1.37}$, $\mathbf{1.37\times}$ & $\mathbf{1.42}$, $\mathbf{1.39\times}$ & 4.64 & 2\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Control 1: the share of context kept.}
+Switching the share for each request works; how much a good policy could gain from it was not bounded. At
+batch 4 with answers up to 8{,}192 tokens, one timing run each, a fixed 5\% gave 308.5 scored tokens per
+second, a fixed 20\% gave 315.9, and forced alternation between 5\% and 20\% per request gave 317.0. The
+alternation is 0.4\% above fixed 20\% on scored requests and 1.7\% below it over all slots (339.7 against
+345.5; fixed 5\%: 335.2). These are single runs, and the cost of switching itself was not isolated. In a
+separate instrumented run of the alternation, a request's share changed 38{,}720 times over 33 requests
+and 8{,}870 batches had mixed shares; a separate audit run of it matched the earlier audits (640 of 640
+probability rows equal to a same-shape ordinary call, 560 of 640 equal to one-position calls). The two
+fixed shares are 2.4\% apart on scored requests. That is not a ceiling for switching: a policy could
+favour 5\% on some requests or rounds and 20\% on others even when the two aggregate rates are close.
+
+\paragraph{Control 2: the draft length, fixed per run.}
+On Qwen3-8B a draft length of 6 beats 4 at batch 4 and batch 8, and the two are level at batch 16
+(Table~\ref{tab:k8b}). A first screen at batch 4 with the 20\% combination, one run per length, gave
+$1.24$, $1.38$ and $1.41\times$ over all slots for lengths 2, 4 and 6 ($1.24$, $1.38$ and $1.53\times$
+scored). Exploratory single runs at lengths 5 and 7 gave $1.39$ and $1.42\times$ over all slots and $1.47$ and $1.40\times$ scored. Length 7 has the
+highest all-slot throughput observed (346.5 tokens per second, against 344.2 and 345.5 for length 6) but a
+lower scored rate (296.5 against 324.3 and 310.2), so length 6 is the recommendation on scored throughput.
+Length 8 is not available for this model in the engine. The screen and the exploratory lengths are single
+runs; only lengths 4 and 6 were repeated. For the combination, length 6 over length 4 is worth $+3\%$ over all slots and
+$+9\%$ scored at batch 4, $+1\%$ on both counts at batch 8 with answers up to 4{,}096 tokens, $+3\%$ and
+$+2\%$ at batch 8 with 8{,}192, and $+1\%$ and $-1\%$ at batch 16 (geometric means of two runs). At length
+6 the combination leads 4-bit alone on scored requests by 2--3\%, 8\% and 6\% in the last three settings.
+
+\begin{table}[H]
+\centering\small
+\caption{Qwen3-8B, draft length 4 against 6: throughput relative to the base model of the same run, written
+as all slots / scored. ``Both'' is 4-bit weights with sparse attention keeping 20\% of the context. Batch 4
+uses 30 scored answers, batch 8 and 16 use 60. 4-bit alone at draft length 6 was not run at batch 4.
+The batch-4 rows at length 4 are the later draft-length comparison, not the runs of Table~\ref{tab:long}.}
+\label{tab:k8b}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Batch, answers up to & run & 4-bit alone, length 6 & both, length 4 & both, length 6\\
+\midrule
+batch 4, 16{,}384 tokens & 1 & -- & 1.38 / 1.38 & \textbf{1.41} / \textbf{1.53}\\
+                         & 2 & -- & 1.36 / 1.37 & \textbf{1.41} / \textbf{1.46}\\
+batch 8, 4{,}096 tokens  & 1 & 1.31 / 1.29 & 1.31 / 1.32 & \textbf{1.33} / \textbf{1.33}\\
+                         & 2 & 1.31 / 1.29 & 1.31 / 1.30 & \textbf{1.32} / \textbf{1.32}\\
+batch 8, 8{,}192 tokens  & 1 & 1.28 / 1.26 & 1.35 / 1.33 & \textbf{1.39} / \textbf{1.36}\\
+                         & 2 & 1.29 / 1.27 & 1.36 / 1.36 & \textbf{1.39} / \textbf{1.38}\\
+batch 16, 4{,}096 tokens & 1 & 1.18 / 1.19 & 1.24 / \textbf{1.29} & \textbf{1.26} / 1.27\\
+                         & 2 & 1.18 / 1.20 & 1.24 / \textbf{1.28} & \textbf{1.26} / 1.27\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+On Qwen3-1.7B a draft length of 4 is best, and the model stays at break-even (Table~\ref{tab:small}). With
+length 4 the combination gives $1.00\times$ at batch 8 and $1.02$--$1.03\times$ at batch 16 over all slots
+($1.01\times$ and $1.03$--$1.06\times$ scored). Length 8, which we had used until now, is 8--10\% slower
+than length 4 at this answer limit. Keeping 20\% of the context instead of 5\% was tried in one run: 1{,}022.4 tokens per second over all
+slots and 910.3 scored, against 1{,}016.3 and 925.7 for 5\% in the earlier screen ($+0.6\%$ and $-1.7\%$).
+The two runs have separate base runs, and one run per share cannot establish that the shares are
+equivalent. 4-bit weights alone remain below the base model. These runs cut answers at 8{,}192 tokens
+and those of Section~\ref{sec:eff} at 16{,}384, so the two sets of ratios are not directly comparable.
+
+\begin{table}[H]
+\centering\small
+\caption{Qwen3-1.7B, answers up to 8{,}192 tokens, 60 scored answers: throughput relative to the base model
+of the same batch size. One run per row unless two values are given.}
+\label{tab:small}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Batch & Fast model & draft length & all slots & scored & $\mathrm{E}[R]$\\
+\midrule
+8  & 4-bit + sparse keeping 5\%  & 2 & $0.93\times$ & $0.92\times$ & 2.78\\
+8  & 4-bit + sparse keeping 5\%  & 3 & $0.99$, $0.98\times$ & $1.01$, $0.98\times$ & 3.53\\
+8  & 4-bit + sparse keeping 5\%  & \textbf{4} & $\mathbf{1.00\times}$ & $\mathbf{1.01\times}$ & 4.20\\
+8  & 4-bit + sparse keeping 5\%  & 6 & $0.97\times$ & $0.95\times$ & 5.30\\
+8  & 4-bit + sparse keeping 5\%  & 8 & $0.89\times$ & $0.91\times$ & 6.18\\
+8  & 4-bit + sparse keeping 20\% & 4 & $1.00\times$ & $1.00\times$ & 4.40\\
+8  & 4-bit weights alone         & 4 & $0.91$, $0.89\times$ & $0.93$, $0.90\times$ & 4.55\\
+\midrule
+16 & 4-bit + sparse keeping 5\%  & \textbf{4} & $\mathbf{1.03}$, $\mathbf{1.02\times}$ & $\mathbf{1.06}$, $\mathbf{1.03\times}$ & 4.19, 4.17\\
+16 & 4-bit + sparse keeping 5\%  & 8 & $0.95\times$ & $0.97\times$ & 6.13\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Throughput under a 1{,}024-token output cap (batch 16 and 32).}
+\emph{Corrected in Phase 4: the batch-32 loss reported in this paragraph and in Table~\ref{tab:short} is
+caused by how this benchmark loads replacement requests, and the statement that speculation should be off
+there is withdrawn (Section~\ref{sec:p4}). The measurements themselves are unchanged and are kept for the
+record.}
+Under a 1{,}024-token cap, 4-bit weights alone beat the combination at batch 16, and at batch 32 the base
+model beat all four speculative settings tested (Table~\ref{tab:short}). This is a throughput measurement
+on the first 1{,}024 output tokens of the same 30 problems with two seeds: in every setting all 60 scored
+answers hit the cap and none was correct, so it does not describe a population of naturally short answers.
+At batch 16, 4-bit alone with draft length 6 was fastest on both counts in both runs ($1.141\times$ and
+$1.128\times$ scored), against $1.05$--$1.08\times$ scored for the 20\% combination. At batch 32 the base
+model was fastest on both counts in both runs; the fastest speculative setting, 4-bit alone with draft
+length 4, gave $0.860\times$ and $0.859\times$ scored. Speculation should therefore be off in that measured
+cell (batch 32, cap 1{,}024, these four settings); other batch-32 workloads were not measured and the
+cause was not profiled. At batch 16 the winner changes between the tested caps of 1{,}024 and 4{,}096
+tokens. The experiment does not locate where between them the crossover lies.
+
+\begin{table}[H]
+\centering\small
+\caption{Qwen3-8B, output capped at 1{,}024 tokens, 60 scored answers that all hit the cap: throughput
+relative to the base model of the same run; the two values are two runs. ``Both'' is 4-bit weights with sparse attention keeping 20\%
+of the context.}
+\label{tab:short}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{batch 16} & \multicolumn{2}{c}{batch 32}\\
+Fast model, draft length & all slots & scored & all slots & scored\\
+\midrule
+4-bit alone, length 4 & $1.13$, $1.11\times$ & $1.12$, $1.11\times$ & $0.87$, $0.87\times$ & $0.86$, $0.86\times$\\
+4-bit alone, length 6 & $\mathbf{1.15}$, $\mathbf{1.13\times}$ & $\mathbf{1.14}$, $\mathbf{1.13\times}$ & $0.85$, $0.85\times$ & $0.83$, $0.83\times$\\
+both, length 4 & $1.10$, $1.09\times$ & $1.08$, $1.08\times$ & $0.81$, $0.80\times$ & $0.79$, $0.78\times$\\
+both, length 6 & $1.09$, $1.08\times$ & $1.06$, $1.05\times$ & $0.79$, $0.81\times$ & $0.74$, $0.77\times$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{The gate: a 5\% held-out scored-throughput gain was not demonstrated.}
+The agreed test evaluates each control against the best setting without it, with that setting chosen on a
+training half of the problems, the gain measured on the other half, and switching costs included. That
+held-out test was not run. What was run is a hindsight calculation that favours switching. It takes the
+recorded decoding rounds of the fixed-setting runs, groups them by context length, and lets an imaginary
+controller use in each group whichever setting was fastest there. It counts scored tokens over the wall
+time of the decoding rounds only (loading and refilling requests outside those rounds is excluded), with
+fixed reference token weights, common groups and zero switching cost.
+
+On timing runs with the tuned fixed alternatives it gains 0.2--3.2\% over the best single fixed setting.
+That range combines two rules: one keyed on the median context length of the batch, and one keyed also on
+whether context lengths within the batch differ by 2{,}048 tokens or more. At batch 4 with answers up to
+16{,}384 tokens (one run; four settings including draft length 6) the two rules give 0.45\% and 0.42\%,
+the second on 96.1\% of the reference scored tokens. With 4-bit alone at length 6 and the 20\% combination
+at lengths 4 and 6 to choose from, the first rule gives 1.2\% and 1.9\% at batch 8 with answers up to
+4{,}096 tokens (two runs), 0.2\% and 1.3\% at batch 8 with 8{,}192, and 2.7\% and 0.7\% at batch 16; the
+second rule gives 1.5\% and 2.9\%, 0.6\% and 0.9\%, and 3.2\% and 0.8\%. The largest value, 3.21\% at
+batch 16, fell to 0.79\% in its repeat. Changing only the draft length (2, 4 or 6) gains 0.02\% at batch 4.
+Three sensitivity checks at batch 4 give other numbers. On the timing runs with draft length 4 only: 0.75\%
+and 1.00\%. On slower instrumented runs with draft length 4 only: 3.9\% and 5.4\%. On the instrumented runs
+with four settings including length 6: 0.6\% and 1.4\%. The 5.4\% is a sensitivity check, not a gate result.
+
+\noindent\textbf{What this does and does not show.} The calculation is in-sample hindsight on rounds recorded under fixed settings. A
+real controller would change which tokens are accepted, how much filler is decoded and which requests
+share a batch, so the numbers are not a universal bound. Forced per-request alternation of the context
+share was tested; a learned per-request policy was not evaluated. The conclusion is therefore that a 5\%
+held-out scored-throughput gain was not demonstrated, and on this evidence variable draft length and
+draft-type switching were not built.
+
+\paragraph{Recommended settings: choose per workload, at launch.}
+The choice that pays is made once per workload, at launch, from the batch size and the output cap:
+speculation off, 4-bit weights alone, or the combination, plus the draft length (Table~\ref{tab:map}). The
+objective of the table is scored throughput; the all-slot ratio is given second. At batch 16 with a cap of
+4{,}096 tokens the two objectives disagree: draft length 4 is recommended for scored throughput and draft
+length 6 for all-slot throughput. At batch 4 with a cap of 16{,}384 tokens, draft length 6 won scored
+throughput in the screen and beat length 4 on both counts in both repeats; the single length-7 run had the
+highest all-slot throughput ($1.42\times$) but only $1.40\times$ scored. Qwen3-1.7B is at break-even in the
+cells measured (batch 8 and 16, cap 8{,}192, 5\% combination, $k=4$). A workload in
+which the number of occupied batch slots changes during a run, where a runtime on/off controller
+of the kind studied in the serving literature (TurboSpec, Nightjar) could pay, was not tested in Phase 3;
+it is the subject of Section~\ref{sec:p4}.
+
+\begin{table}[H]
+\centering\small
+\caption{Qwen3-8B on one A100 with 40~GB: recommended fixed setting on scored throughput, by batch size and
+output cap. Each cell gives the ratio to the base model on scored requests and, in brackets, over all
+slots. ``Both'' is 4-bit weights with sparse attention keeping 20\% of the context; $k$ is the draft
+length. ``Does not fit'' means the cached context exceeds the configured memory reservation. 4-bit alone
+at $k=6$ was never timed at batch 4 with a cap of 16{,}384.}
+\label{tab:map}
+\begin{tabularx}{\linewidth}{@{}lYYY@{}}
+\toprule
+Batch & cap 1{,}024 tokens & cap 4{,}096 to 8{,}192 tokens & cap 16{,}384 tokens\\
+\midrule
+4  & not measured & 8{,}192: both and 4-bit alone level at $k=4$, $1.35$--$1.37\times$ ($1.33$--$1.36\times$); $k=6$ not run & both, $k=6$: $1.46$--$1.53\times$ ($1.41\times$)\\[2pt]
+8  & not measured & both, $k=6$. 4{,}096: $1.32$--$1.33\times$ ($1.32$--$1.33\times$); 8{,}192: $1.36$--$1.38\times$ ($1.39\times$) & does not fit\\[2pt]
+16 & 4-bit alone, $k=6$: $1.13$--$1.14\times$ ($1.13$--$1.15\times$) & 4{,}096, scored: both, $k=4$, $1.28$--$1.29\times$ ($1.24\times$); all slots: both, $k=6$, $1.27\times$ ($1.26\times$). 8{,}192 does not fit & does not fit\\[2pt]
+32 & in this benchmark the base model is fastest ($0.86\times$, $0.87\times$ for the best speculative setting), but only because of request loading; while decoding, speculation is ahead by 4--9\% (Section~\ref{sec:p4}) & not measured & not measured\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Why runs with sparse attention do not repeat token for token.}
+The cause is the GPU routine that chooses which context to keep, not the sampler or the accept/reject
+logic. For every layer and attention head, sparse attention keeps the highest-scoring pages (blocks of
+cached tokens). The evidence is one probe: a timing run and an instrumented run of the 20\%
+combination at batch 4 and draft length 4, with identical seeds, traced for 48 rounds. In round 1, from
+identical attention scores, the native top-$k$ selector returned the kept pages of context in a different
+order in 282 of 288 layer--head pairs of one request, and in 3 of them it kept different pages whose scores
+were exactly tied at the cutoff. The selector writes results in the order its parallel threads finish, and
+which of several tied candidates it keeps is unspecified. On the timing trace all 54{,}144 selections were
+valid top-$k$ sets, 1{,}058 of them with ties at the cutoff. A different kept set gives a different fast
+model: its probabilities first differed in round 4, and in round 5 one run proposed a token to which the
+base model gave probability 0 and the other a token with probability 1, so one was rejected and the other
+accepted. Up to that point the base model's probabilities were identical, and the random draws matched in
+all 48 rounds. This is a real change of the fast model, not numerical noise, and not an error in the
+speculative logic.
+
+A counterfactual supports the cause. Sorting the kept set alone did not restore equality; fixed tie
+membership plus a fixed page order restored bitwise equality of both models' probabilities, the proposals,
+the accept/reject outcomes and the tokens over the 48 captured rounds. This covers one window, not all
+inputs, and only the diagnostic tracer has the option: the serving path keeps the native selector, and no
+deterministic serving mode was built or timed. Its cost was estimated separately, by benchmarking an
+equivalent GPU post-processing pass at batch 4: 0.38~ms per verification on the captured shapes, and 0.56
+and 1.46~ms when the captured scores are tiled to model 2{,}048 and 8{,}192 cached tokens per request.
+Relative to measured round times these are about 0.8\%, 1.1\% and 2.5\% of a decoding cycle. They are
+estimates for a separate pass, not end-to-end timings.
+
+\noindent\textbf{What does hold.} The checked Phase 3 summary covers all 92 timing runs, the 20 runs under
+the 1{,}024-token cap included. The 45 runs of the base model or of 4-bit weights alone matched a second
+run of the same setting exactly: every output token and finish reason, filler requests included. Of the 47
+runs with sparse attention, the seeded repeat differed in the 41 that were compared, and 6 were not
+compared. Each of the 47 has an independent companion run of the same setting, in which CPU replay
+reproduced every sampled decision in a 16-round window and four held verification states were compared
+with ordinary decoding calls. The timing runs did not save the distributions needed to replay their own
+decisions, so these checks describe the companion windows, not the timed runs themselves. Three separate
+audits at the new settings (Qwen3-8B, 20\% combination, draft length 6, at batch 8 and at batch 4;
+Qwen3-1.7B, 5\% combination, draft length 4, batch 8; 32 verification steps each) show the pattern
+of Section~\ref{sec:correct}: all 1{,}792, 896 and 1{,}280 probability rows equal, bit for bit, an ordinary decoding
+call of the same shape, while 9.5\%, 11.8\% and 10.1\% differ from calls that score one position at a time
+(mean total variation 0.005--0.006, largest 0.17). The rows compared are the 32-bit probabilities after
+the sampling adjustments. The two independent reference tests remain failed, so every number in this
+section is a speedup of the engine's own decoding.
+
+%---------------------------------------------------------------------
+\section{Phase 4: when would an adaptive controller pay?}
+\label{sec:p4}
+
+\paragraph{How to think about it.}
+Phase 3 ended without a controller and with one untested case, a changing load. Phase 4 tests that case
+and organizes the whole question the way Sections~\ref{sec:step}--\ref{sec:eff} organized the fixed
+decoder. The gain $G$ of an adaptive controller over the best fixed setting has three ingredients:
+$$
+G = c \, H - o .
+$$
+
+\begin{center}\small
+\begin{tabularx}{0.97\linewidth}{@{}l l Y@{}}
+\toprule
+Fixed decoder & Controller & Question\\
+\midrule
+step speedup & \textbf{sensitivity} & Does the best setting change with the conditions? If not, there is nothing to adapt to.\\
+acceptance & \textbf{headroom} $H$ & How much would a perfect controller, always on the best setting for the current condition, gain over the best fixed setting?\\
+effective speedup & \textbf{realized gain} $G$ & What is left once the controller only sees the past (captured fraction $c \le 1$) and pays for switching (overhead $o$)?\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent The gate is the one of Phase 3: build a control only if $G$ is at least 5\% in tokens per second
+on scored requests. Four experiments were run on Qwen3-8B: (1) fill the map between batch 16 and 32 at
+short output caps; (2) prompts of other kinds, to see whether acceptance moves the best draft length;
+(3) a changing load, served by each fixed setting and by a table-driven controller; (4) a feedback
+controller, to be built only if (3) passed. For (3) the engine gained the ability to switch, between
+rounds and for the whole batch, among no speculation, 4-bit alone and 4-bit with sparse attention keeping
+20\%, each at draft length 4 or 6.
+
+\subsection*{Sensitivity: does the best setting move?}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{res_regime}
+\caption{Throughput relative to no speculation. (a) Qwen3-8B, long answers (batch size and output cap in
+tokens), batch kept full; mean of two runs with black ticks, best setting in bold; colours as in the
+legend. At batch 4 the 4-bit-alone bar uses draft length 4. (b) Qwen3-8B, short answers (caps of 1{,}024
+and 2{,}048 tokens) at a fixed number of active requests, in the engine built for the changing-load
+experiment; two runs pooled, same colours. (c) Throughput against draft length for 4-bit + sparse
+(Qwen3-8B: 20\% of context, answers up to 16{,}384; Qwen3-1.7B: 5\%, answers up to 8{,}192; single runs
+except lengths 4 and 6 on Qwen3-8B and 3 on Qwen3-1.7B).}
+\label{fig:regime}
+\end{figure}
+
+\paragraph{The load: speculation wins at every load, by less as the batch grows.}
+At a fixed number of active requests, with every setting loading requests the same way, the best
+speculative setting is $1.41\times$, $1.36\times$, $1.23\times$ and $1.11\times$ the base model at 4, 8, 16
+and 32 active requests (Table~\ref{tab:load}, Figure~\ref{fig:regime}(b)). The gain shrinks because the
+base model's step gets cheaper per token as the batch grows. No speculation is never the best choice.
+
+\begin{table}[H]
+\centering\small
+\caption{Qwen3-8B, short answers (caps of 1{,}024 and 2{,}048 tokens), tokens per second on real requests
+at a fixed number of active requests, in the engine built for the changing-load experiment. Two runs on
+the training traces, pooled. ``Both'' is 4-bit weights with sparse attention keeping 20\%; the number is
+the draft length.}
+\label{tab:load}
+\begin{tabular}{@{}rrrrrrc@{}}
+\toprule
+Active requests & off & 4-bit, 4 & 4-bit, 6 & both, 4 & both, 6 & best / off\\
+\midrule
+4  & 271.4 & 375.2 & \textbf{383.0} & 366.2 & 373.9 & $1.41\times$\\
+8  & 523.6 & 696.3 & \textbf{711.9} & 686.5 & 693.8 & $1.36\times$\\
+16 & 970.1 & 1{,}169.3 & \textbf{1{,}196.9} & 1{,}166.1 & 1{,}178.0 & $1.23\times$\\
+32 & 1{,}628.9 & 1{,}751.6 & 1{,}763.8 & 1{,}798.6 & \textbf{1{,}801.2} & $1.11\times$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Why version 3 saw the base model win at batch 32.}
+The benchmark of Sections~\ref{sec:eff} and~\ref{sec:adapt} keeps the batch full: when a request finishes,
+a replacement is loaded. It loads the prompt of a replacement in small pieces (8 tokens per step at batch
+32) while the other requests wait, so each loading event stalls the batch for about 0.7~s. Requests of the
+base model all reach a 1{,}024-token cap in the same step and are replaced in two events; speculative
+requests advance by different numbers of tokens per round, finish at scattered times, and cause about 15
+events. Loading then takes 22--28\% of a speculative run against 4\% of the base run. Table~\ref{tab:fill}
+separates the two: with loading time removed, speculation is ahead in every cell. Draft lengths of 2 and
+3 did not rescue batch 32 end to end ($0.79$--$0.88\times$), which also points away from the draft. Cells
+with caps of 4{,}096 tokens or more, including all of Table~\ref{tab:headline}, spend about 1\% of the run
+loading and are not affected. Whether a production server would see such stalls depends on how it
+interleaves loading with decoding; the benchmark's behaviour is one unfavourable case.
+
+\begin{table}[H]
+\centering\small
+\caption{Qwen3-8B, batch kept full, best speculative setting per cell: throughput relative to the base
+model of the same run, end to end and with the time spent loading requests removed from both; two runs.
+``Loading'' is the share of the run spent loading requests (base / speculative). ``Short answers'' are 30
+easy problems chosen so that most answers finish below 2{,}048 tokens. Batch 32 with a cap of 2{,}048 on
+the original problems exceeds the memory reserved for cached context.}
+\label{tab:fill}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Workload & Batch, cap & Setting, draft length & end to end & loading & decoding only\\
+\midrule
+math & 16, 2{,}048 & 4-bit alone, 6 & $1.17$--$1.18\times$ & 2\% / 5\% & $1.21$--$1.22\times$\\
+math & 24, 2{,}048 & both, 4 & $1.05\times$ & 3\% / 12\% & $1.16\times$\\
+math & 32, 1{,}024 & 4-bit alone, 3 & $0.88\times$ & 4\% / 22\% & $1.08\times$\\
+short answers & 16, 2{,}048 & 4-bit alone, 6 & $1.22\times$ & 4\% / 5\% & $1.23\times$\\
+short answers & 32, 2{,}048 & both, 6 & $1.07$--$1.09\times$ & 12--13\% / 15\% & $1.11\times$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{The fast model and the draft length: mild dependence on answer length.}
+With long answers, adding sparse attention is ahead of 4-bit alone by 1\% (batch 8, cap 4{,}096) to 6--8\%
+(Figure~\ref{fig:regime}(a)). With short answers 4-bit alone is ahead by about 2\% up to 16 active requests
+and behind by 2\% at 32 (Table~\ref{tab:load}). Draft length 6 beats 4 by 1--3\% on Qwen3-8B.
+
+\paragraph{The kind of text: acceptance moves, the best setting barely does.}
+At batch 8 with a cap of 4{,}096 tokens we ran 30 code prompts (HumanEval) and 30 chat prompts (UltraChat,
+rows not used to calibrate the 4-bit weights), both ungraded, and the math workload at temperatures 0.3
+and 1.0 (Table~\ref{tab:text}). Per-token acceptance of 4-bit alone is 97\% on math and code and 95\% on
+prose; with sparse attention it is 94--96\% and 91--93\%. Temperature has no effect. Draft length 6 stays
+best everywhere except 4-bit with sparse attention on prose, where length 4 is 3\% faster (two runs). On
+code and prose, 4-bit alone at length 6 is the fastest setting.
+
+\begin{table}[H]
+\centering\small
+\caption{Qwen3-8B, batch 8, answers up to 4{,}096 tokens: throughput over all slots relative to the base
+model of the same workload, and tokens gained per round $\mathrm{E}[R]$ at draft length 6. Single runs,
+except prose with sparse attention (two runs). ``Both'' keeps 20\% of the context.}
+\label{tab:text}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Workload & 4-bit, 4 & 4-bit, 6 & both, 4 & both, 6 & $\mathrm{E}[R]$ at 6: 4-bit / both\\
+\midrule
+code & $1.29\times$ & $\mathbf{1.32\times}$ & $1.26\times$ & $1.27\times$ & 6.36 / 5.88\\
+prose & $1.26\times$ & $\mathbf{1.27\times}$ & $1.20\times$ & $1.17\times$ & 6.05 / 5.40--5.43\\
+math, temperature 0.3 & $1.29\times$ & $1.31\times$ & $1.30\times$ & $\mathbf{1.33\times}$ & 6.38 / 6.07\\
+math, temperature 1.0 & $1.29\times$ & $1.32\times$ & $1.31\times$ & $\mathbf{1.33\times}$ & 6.40 / 6.07\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection*{Headroom: how much would a perfect controller gain?}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{res_headroom}
+\caption{Qwen3-8B. (a) Tokens per second during decoding rounds, grouped by the context length of the batch
+at that moment (batch 4, answers up to 16{,}384 tokens, one run per setting). (b) Changing-load experiment:
+two held-out traces of 120 requests in which the number of active requests moves between 4 and 32; mean of
+two runs with black ticks. The controller uses 4-bit alone up to 24 active requests and 4-bit + sparse above.
+(c) Gain over the best fixed setting. Left: the hindsight calculation of Section~\ref{sec:adapt}, which
+picks the fastest setting for each context-length group inside a run (scored requests, no switching cost;
+two runs per workload). Right: the changing-load traces, for a perfect controller (best setting at each
+load, free switching) and as measured.}
+\label{fig:headroom}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Inside a request the curves cross, but barely.} In Figure~\ref{fig:headroom}(a) 4-bit alone
+is fastest below about 2{,}000 tokens of context and the combination above. The early phase is short and
+the lead there is 1--5\%, so the hindsight calculation of Phase 3 gains only 0.2--3.2\%.
+\item \textbf{Across loads the headroom is 1.1--1.6\%.} On the changing-load traces a perfect controller
+with free switching would beat the best fixed setting by that much, because the best setting changes only
+at the highest load and only by 2\% there (Table~\ref{tab:load}).
+\item \textbf{Across workloads the headroom is real but needs no controller:} up to 6--8\% between 4-bit
+alone and the combination depending on answer length, chosen once at launch.
+\end{itemize}
+
+\subsection*{Realized gain: what can a real controller keep?}
+
+\paragraph{The changing-load test.}
+Each trace is a seeded sequence of 120 requests with phases of 4, 8--16 and 32 active requests; a new
+request is admitted as soon as the phase allows, and throughput counts real requests only (there are no
+filler requests). The controller's table (4-bit alone at draft length 6 up to 24 active requests, the
+combination at length 6 above) was built from Table~\ref{tab:load}, on problems disjoint from the two
+evaluation traces. Each trace was run twice with the order of the settings alternated.
+
+\begin{table}[H]
+\centering\small
+\caption{Changing-load test, Qwen3-8B: tokens per second on two held-out traces, two runs each. $H$ is the
+gain of a perfect controller and $G$ the measured gain of the table-driven controller, both over the best
+fixed setting of the same run (4-bit alone, draft length 6, in all four).}
+\label{tab:gate}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Trace, run & no speculation & best fixed & controller & $H$ & $G$\\
+\midrule
+A, 1 & 944.5 & 1{,}165.3 & 1{,}171.6 & 1.25\% & $+0.55\%$\\
+A, 2 & 945.2 & 1{,}167.0 & 1{,}172.1 & 1.08\% & $+0.44\%$\\
+B, 1 & 837.7 & 1{,}043.2 & 1{,}043.7 & 1.20\% & $+0.05\%$\\
+B, 2 & 837.2 & 1{,}042.1 & 1{,}048.1 & 1.55\% & $+0.58\%$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+\item \textbf{The gate fails: $G = +0.1$ to $+0.6\%$ against 5\%} (Table~\ref{tab:gate}). The gain is within the
+run-to-run spread of the settings with sparse attention (up to 0.9\%).
+\item \textbf{It fails for lack of headroom, not because of the controller.} The overhead $o$ is about zero:
+forcing a switch every third round costs 0.3--0.8\% in total (0.8--2.0~ms per switch), and the controller
+switched 2--4 times per trace.
+\item \textbf{Switching is exact by the standard of Section~\ref{sec:correct}.} In three audited windows around the
+controller's real switches all 2{,}128, 1{,}911 and 2{,}184 probability rows equal ordinary decoding of the
+same shape on the same cached state, and so do 864 and 3{,}456 rows in windows with forced switches in every
+direction. A fourth window missed its switch, because runs with sparse attention do not repeat.
+\item \textbf{The feedback controller was not built,} as agreed, because the table-driven one did not pass.
+\item \textbf{Choosing per workload at launch keeps all of the gain available,} with no engine support: 4-bit alone at
+draft length 6 for answers up to about 2{,}000 tokens, adding sparse attention keeping 20\% beyond about
+4{,}000; in between the two are within 1--2\%.
+\end{itemize}
+
+\paragraph{Checks and limits of Phase 4.}
+Runs of the base model or of 4-bit alone repeated token for token (18 of 18 and 12 of 12 pairs). All 39
+companion runs of settings with sparse attention passed the CPU replay of sampled decisions and the
+comparison of held verification states with ordinary decoding of the same shape. The changing-load traces
+stay below about 2{,}300 tokens of context and admit a request as soon as a slot is free; arrival by wall
+clock, latency, and a mix of short and long requests were not tested. From the measured numbers a
+controller keyed on context length for such a mix would have a headroom of 1--3\%, which is our estimate
+and not a measurement. Easy math problems still need over 1{,}000 tokens with this model (30 of 80 finish
+below 2{,}048), so ``short'' means capped at 1{,}024--2{,}048 tokens. Code and prose runs are ungraded and
+mostly single runs. Table~\ref{tab:load} comes from a different engine path than
+Table~\ref{tab:headline}, so their absolute rates should not be compared.
+
+%---------------------------------------------------------------------
+\section{Phase 5: three follow-up measurements}
+\label{sec:p5}
+Phase 4 closed the controller and named three more useful follow-ups. All three were run on 29 November.
+The figures and tables of the earlier sections show the engine before these changes.
+
+\subsection*{Fair request loading in the main benchmark}
+A new option of the main benchmark sizes the loading step by the number of requests being loaded, the same
+way for every setting; without the option the benchmark behaves as before. With it, loading takes 2--6\%
+of a speculative run at caps of 1{,}024--2{,}048 tokens instead of 10--29\%, and speculation is ahead of the
+base model in every cell (Table~\ref{tab:fair}). Batch 32 with a 1{,}024-token cap goes from
+$0.79$--$0.87\times$ to $1.06$--$1.07\times$. The control cells at a cap of 4{,}096 tokens move by 1\% or
+less, so Table~\ref{tab:headline} stands. Batch 32 with a cap of 2{,}048 still does not fit the memory
+reserved for cached context.
+
+\begin{table}[H]
+\centering\small
+\caption{Qwen3-8B, math workload, fair request loading: tokens per second over all slots relative to the
+base model of the same cohort; two runs, a range where they round differently. In brackets, the same cell
+with the old loading where it was measured. ``Both'' is 4-bit weights with sparse attention keeping 20\%;
+the number is the draft length. This table supersedes Table~\ref{tab:short} and the short-cap cells of
+Table~\ref{tab:map}.}
+\label{tab:fair}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Batch, cap & 4-bit alone, 4 & 4-bit alone, 6 & both, 4 & both, 6\\
+\midrule
+16, 1{,}024 & $1.21\times$ ($1.11$--$1.13$) & $\mathbf{1.23\times}$ ($1.13$--$1.15$) & $1.17$--$1.18\times$ ($1.09$--$1.10$) & $1.16$--$1.18\times$ ($1.08$--$1.09$)\\
+24, 1{,}024 & $\mathbf{1.12}$--$\mathbf{1.13\times}$ & $1.12\times$ & $1.12\times$ & $1.09\times$\\
+32, 1{,}024 & $1.06$--$1.07\times$ ($0.87$) & $\mathbf{1.07\times}$ ($0.85$) & $1.05$--$1.07\times$ ($0.81$) & $1.06\times$ ($0.79$--$0.81$)\\
+16, 2{,}048 & $1.19$--$1.20\times$ ($1.17$) & $\mathbf{1.21\times}$ ($1.17$--$1.18$) & $1.21\times$ ($1.17$) & $\mathbf{1.21\times}$ ($1.17$)\\
+24, 2{,}048 & $1.12$--$1.13\times$ ($1.04$) & $1.11\times$ ($1.03$--$1.04$) & $\mathbf{1.16\times}$ ($1.05$) & $1.14\times$ ($1.05$)\\
+8, 4{,}096 & $1.28$--$1.29\times$ & $1.31$--$1.32\times$ ($1.31$) & $1.31$--$1.32\times$ ($1.31$) & $\mathbf{1.33\times}$ ($1.33$)\\
+16, 4{,}096 & $1.18\times$ & $1.19\times$ ($1.18$) & $1.25\times$ ($1.24$) & $\mathbf{1.26}$--$\mathbf{1.27\times}$ ($1.26$)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent On scored requests only the batch-32 gain is smaller: $1.03$--$1.05\times$ for 4-bit alone and
+$0.97$--$1.02\times$ for the combination. All 21 repeat pairs of the base model or 4-bit alone were
+token-equal, and all 28 companion runs with sparse attention passed the CPU replay and the held-state
+comparison.
+
+\subsection*{A cheaper verification round}
+\paragraph{Where the time went.}
+At draft length 6 and a cap of 4{,}096 tokens, the seven forward passes of a round take 59--80~ms of GPU
+time and everything else took 13--18~ms, so a loop paying only for the forward passes would have been
+$1.20$--$1.27\times$ faster. Of that remainder, 8--12~ms was one operation: sorting the whole vocabulary
+for every sampled row to apply the top-$k$ and top-$p$ filters.
+
+\paragraph{What changed.}
+After top-$k$ the sorted row is known without sorting, so the sort was removed with the filter's decisions
+unchanged; the token draw now scans at most 128 candidates instead of the whole row. Both give bitwise the
+same result as before, and no random draw moved. On synthetic 16-bit rows the new filter equalled the old
+one on 89{,}600 of 89{,}600, about half of them with a tie at the top-$p$ boundary, and the draw on
+53{,}760 of 53{,}760.
+
+\paragraph{Result.}
+Every speculative setting gains 6--11\% in tokens per second at a cap of 4{,}096 tokens and 19--21\% at
+batch 32, against a pass mark of 5\% set beforehand (Table~\ref{tab:verify}). The base model uses the same
+filter and gains 3--4\% and 10\%, so the ratio to the base model rises by less: the 20\% combination at
+draft length 6 is now $1.38$--$1.39\times$ at batch 8 and $1.34$--$1.35\times$ at batch 16, and batch 32 with
+a 1{,}024-token cap reaches $1.15\times$.
+
+\begin{table}[H]
+\centering\small
+\caption{Qwen3-8B, fair loading, engine before and after the cheaper verification round, measured in the
+same cohort with the order reversed in the second run: tokens per second over all slots (two runs), the
+gain of the same setting, and the ratio to the base model of the same engine.}
+\label{tab:verify}
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Batch, cap & Setting, draft length & before & after & gain & ratio before & ratio after\\
+\midrule
+8, 4{,}096 & base model & 496, 496 & 512, 514 & $+3\%$ & 1 & 1\\
+ & 4-bit alone, 6 & 648, 653 & 693, 700 & $+7\%$ & $1.31\times$ & $1.35$--$1.36\times$\\
+ & both, 4 & 651, 647 & 695, 690 & $+7\%$ & $1.30$--$1.31\times$ & $1.34$--$1.36\times$\\
+ & both, 6 & 658, 659 & 712, 709 & $+8\%$ & $1.33\times$ & $\mathbf{1.38}$--$\mathbf{1.39\times}$\\
+16, 4{,}096 & base model & 874, 876 & 913, 914 & $+4\%$ & 1 & 1\\
+ & 4-bit alone, 6 & 1{,}036, 1{,}040 & 1{,}133, 1{,}138 & $+9\%$ & $1.19\times$ & $1.24$--$1.25\times$\\
+ & both, 4 & 1{,}091, 1{,}082 & 1{,}195, 1{,}186 & $+10\%$ & $1.24$--$1.25\times$ & $1.30$--$1.31\times$\\
+ & both, 6 & 1{,}109, 1{,}115 & 1{,}228, 1{,}224 & $+10$--$11\%$ & $1.27\times$ & $\mathbf{1.34}$--$\mathbf{1.35\times}$\\
+32, 1{,}024 & base model & 1{,}644, 1{,}647 & 1{,}805, 1{,}809 & $+10\%$ & 1 & 1\\
+ & 4-bit alone, 6 & 1{,}747, 1{,}756 & 2{,}077, 2{,}087 & $+19\%$ & $1.06$--$1.07\times$ & $\mathbf{1.15\times}$\\
+ & both, 6 & 1{,}735, 1{,}729 & 2{,}098, 2{,}071 & $+20$--$21\%$ & $1.05$--$1.06\times$ & $1.15$--$1.16\times$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Checks and what is left.}
+The output tokens of the base model and of 4-bit alone are identical before and after in all 8 cells. In
+six instrumented runs of the new engine the old filter and the old draw were recomputed for every row and
+matched on 2{,}572{,}706 and 1{,}586{,}339 rows; all 10 companion runs with sparse attention passed. After
+the change, the work outside the forward passes is 8--10~ms per round, so a forwards-only loop would be
+another 12--15\% faster: 3--4~ms is the remaining filter (top-$k$ and two softmaxes over the vocabulary)
+and about 5~ms is accept/reject arithmetic and host work between rounds, which was not reduced. Two
+properties of the new filter hold by test on the installed PyTorch version and not by proof (a stable tie
+order of the GPU sort and the behaviour of a short scan), and must be re-tested after an upgrade. Batch 4
+with answers up to 16{,}384 tokens, batch 8 with 8{,}192, and Qwen3-1.7B were not re-measured on the faster
+engine.
+
+\subsection*{Why the two reference tests fail}
+Section~\ref{sec:correct} left open whether the two failed reference tests show a real discrepancy or
+rounding. The evidence now points to rounding. The two tests stay failed: no tolerance was changed. All of
+the following is on Qwen3-1.7B, base model, with every comparison made on identical token sequences.
+
+\begin{itemize}
+\item \textbf{What the tests required.} Every row within a total variation of 0.02 and a largest
+probability error of 0.01 after the sampling filters. The Hugging Face test failed on 267 of 4{,}096 rows
+(largest total variation 0.30) and the fresh-cache replay on 229 (0.20).
+\item \textbf{Hugging Face fails the same test against itself.} Hugging Face in 16-bit, compared with
+itself in a different call shape, breaks the bounds on 243--288 of 4{,}096 rows, with total variation up to
+0.30.
+\item \textbf{The engine is as close to a 64-bit reference as Hugging Face is.} Against Hugging Face in
+64-bit, the mean total variation is 0.0034--0.0036 for the engine (seven call shapes) and 0.0039--0.0048
+for 16-bit Hugging Face (five call shapes); on answers continued to 1{,}024 tokens, 0.0056--0.0058 and
+0.0060--0.0071.
+\item \textbf{In 32-bit the disagreement vanishes.} The engine's kernels exist in 16-bit only, so the
+engine's own scheduling, batching, position offsets and cache layout were run in 32-bit with each kernel
+replaced by equivalent PyTorch code. Over 12{,}288 rows and seven call shapes no row is outside the
+original bounds and the largest total variation is 0.00008 (Hugging Face in 32-bit: 0.00007), about 5{,}000
+times less than in 16-bit.
+\item \textbf{Each single change of call shape reproduces the replay failure.} Changing only the batch
+size (1 or 8), only how the cache was built, or only how many positions are scored per call gives 233, 248
+and 230 failing rows in 16-bit and none in 32-bit. Reordering requests inside a batch changes nothing, bit
+for bit.
+\item \textbf{The 16-bit kernels were checked one by one} against 64-bit on identical inputs. The attention
+kernel was closer to the correct mask than to each of three deliberately wrong ones in all 66 million
+distinguishable cases; writing to the cache was exact; the other kernels were within 0.4\%.
+\item \textbf{Answers.} On 60 requests the engine's base model gave 45 correct at batch 8, against 128 of
+180 for vLLM over three seed sets. No difference was detected, and differences of 7--10 points could hide.
+\end{itemize}
+
+\noindent\textbf{What this does not establish.} The real kernels were not run in 32-bit. The sparse and
+4-bit paths, Qwen3-8B, and the production path with CUDA graphs and asynchronous loading were not
+diagnosed. Two of thirteen criteria written down before the runs were missed: a 32-bit logit bound on long
+answers that 32-bit Hugging Face itself exceeds, and an attention-kernel error bound (0.037 against
+0.016) that was then replaced by a rescaled bound, which passed (0.011); the rescaled bound was written
+after a debug subset had been seen. A certificate against an outside reference needs a test that a 16-bit
+reference can pass against itself, which the present tests are not.
+
+%---------------------------------------------------------------------
 \section{Limits and next steps}
 
 \begin{itemize}
 \item \textbf{One workload, one GPU.} 30 math problems with long reasoning traces on an A100 with 40~GB.
 At 8{,}192 tokens, where sparse attention was starting to pay, batch 8 fits and batch 16 exceeds the memory reserved for cached context; sizes in between were not tried.
-\item \textbf{Two runs per setting.} Every end-to-end number now has two runs, which give a range, not a
-confidence interval. Sampled answers differ between models, so answer lengths and the amount of filler
-vary from one fast model to another. The wider context-share sweep (Figure~\ref{fig:budget}) is still
-single runs on the engine before optimization.
+\item \textbf{Two runs for the repeated headline cells only.} These give a range, not a confidence
+interval. Single runs remain: in Phase 3 the long-answer arms with sparse attention alone and with the 5\%
+combination, the context-share comparison with its forced alternation, and most of the draft-length
+screens; and the wider context-share sweep (Figure~\ref{fig:budget}), on the engine before optimization.
+Sampled answers differ between models, so answer lengths and the amount of filler vary from one fast model
+to another.
 \item \textbf{A scheduler failure interrupted the runs} (26 November, 01:07 UTC): every measurement in
 flight was discarded and re-measured, and the Qwen3-1.7B results mix eight measurements from before the
 failure with eight from after, each compared with a base run of its own batch size and repeat.
 \item \textbf{The share of context kept was tuned only coarsely.} 20\% is confirmed against 5\% on
-Qwen3-8B; it was not tested on Qwen3-1.7B, and 40\% was not tested on the optimized engine.
-\item \textbf{Round length was not tuned on Qwen3-8B.} Only $k=4$ was run. For sparse variants $k=8$ is
-blocked by an upstream kernel fault. The 4-bit-only variant does not use that kernel, but our benchmark
-currently rejects $k=8$ for every variant, so trying it needs a small code change.
+Qwen3-8B; on Qwen3-1.7B one Phase 3 run per share gave small differences of mixed sign ($+0.6\%$ over all slots,
+$-1.7\%$ scored), which cannot establish equivalence, and 40\% was not tested on the optimized engine.
+\item \textbf{Draft length was tuned only as a fixed setting per run} (superseded in Phase 3: version 2
+had not tuned it): lengths 2 to 7 on Qwen3-8B and 2 to 8 on Qwen3-1.7B, several of them single runs.
+Switching during a request was judged by a hindsight calculation only (Section~\ref{sec:adapt}); switching
+with the load was measured (Section~\ref{sec:p4}).
 \item \textbf{Weights below 4 bits} are not possible with the Marlin kernel (4 and 8 bits only).
 \item \textbf{The small model} is only at break-even, and its all-slot and scored-only speedups disagree
 for a reason we have not investigated.
-\item \textbf{Correctness} against an independent reference remains open (Section~\ref{sec:correct}).
+\item \textbf{Correctness} against an independent reference is not certified: the two reference tests
+remain failed, with rounding as the supported explanation (Sections~\ref{sec:correct} and~\ref{sec:p5}).
 \end{itemize}
 
 \paragraph{Next steps.}
-Candidates, each a few GPU-hours: 20\% on
-Qwen3-1.7B; Qwen3-8B end to end at batch 4 with answers up to 16{,}384 tokens, to see whether the lead of
-the combination keeps widening with the cache; and one short $k=8$ run of 4-bit alone.
+The adaptive controller is closed on this GPU and model (Section~\ref{sec:p4}), and the three follow-ups
+it led to are done (Section~\ref{sec:p5}). Open, in order of value: (1) a reference test with a criterion
+calibrated to 16-bit noise, which a 16-bit reference can pass against itself, and the same diagnosis on
+Qwen3-8B and on the 4-bit and sparse paths; (2) the remaining 12--15\% of loop time outside the forward
+passes; (3) re-measuring the long-answer cells and Qwen3-1.7B on the faster engine; (4) a larger GPU or
+model, where the cached context dominates and sparse attention should gain more. Also open: a learned
+per-request policy and the empty cells of Table~\ref{tab:map}.
+The code of Phases 3 to 5 is merged into the local main branch (584 tests pass); nothing from these phases
+has been pushed.
 
 \paragraph{Code and data.}
 The repository contains the library (\code{qspec/}), the benchmark and analysis scripts
 (\code{scripts/}), the patches applied to SparseSpec, the tests and summaries of the runs cited here. Its
 \code{README.md} describes the code, the setup and the commands for the main experiments.
 
-\begin{thebibliography}{9}\small
+\begin{thebibliography}{9}\small\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
 \bibitem{leviathan} Y. Leviathan, M. Kalman, Y. Matias. Fast inference from transformers via speculative
 decoding. ICML 2023.
 \bibitem{chen} C. Chen et al. Accelerating large language model decoding with speculative sampling.
