@@ -85,6 +85,15 @@ uv run --project code/envs/hf hf download Qwen/Qwen3-8B --revision b968826d9c46d
 `prepare_data.py` downloads the small models and the three benchmarks (MATH-500, AIME 2024, AIME 2025);
 Qwen3-8B is downloaded separately by the last command.
 
+The run scripts require the cache's `refs/main` of each model to equal the pinned revision. A download by
+revision does not write that file, and a later online download may write a newer one, so set it explicitly:
+
+```sh
+mkdir -p hf_cache/hub/models--Qwen--Qwen3-8B/refs hf_cache/hub/models--Qwen--Qwen3-1.7B/refs
+echo -n b968826d9c46dd6066d109eabc6255188de91218 > hf_cache/hub/models--Qwen--Qwen3-8B/refs/main
+echo -n 70d244cc86ccca08cf5af4e1e306ecf908b1ad5e > hf_cache/hub/models--Qwen--Qwen3-1.7B/refs/main
+```
+
 | Item | Identifier |
 |---|---|
 | Small model | `Qwen/Qwen3-1.7B` at revision `70d244cc86ccca08cf5af4e1e306ecf908b1ad5e` |

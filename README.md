@@ -3,9 +3,9 @@
 Final project for MIT 6.5940 (TinyML and Efficient AI), Fall 2026, Group 5:
 Gabriel de Miranda, Arul Kolla, Yang Li, Sukrith Velmineti.
 
-**The claim.** A reasoning model can be made up to **1.46× faster on one GPU without changing the
-distribution of its outputs**. A cheaper copy of the same model drafts several tokens, and the full model checks all of them in
-one pass. The cheaper copy uses 4-bit weights, sparse attention, or both. No second model is trained or
+**The claim.** On one GPU, a reasoning model decodes at up to **1.46× its baseline throughput while every
+token is still sampled from the full model's probabilities**, as computed in the verification pass. A
+cheaper copy of the same model drafts several tokens, and the full model checks all of them in one pass. The cheaper copy uses 4-bit weights, sparse attention, or both. No second model is trained or
 loaded.
 
 **Poster:** [`poster/poster.pdf`](poster/poster.pdf). A two-page reader's guide is in

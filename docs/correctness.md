@@ -11,15 +11,15 @@ Two consequences are easy to get wrong.
 
 - **Same distribution, not same tokens.** We sample at temperature 0.6. A drafted run uses its random
   numbers in a different order from plain decoding, so it produces a different, equally valid sample, like
-  the full model run with another seed. Individual answers differ; their statistics do not. This is why
+  the full model run with another seed. Individual answers can differ even under the same sampling law. This is why
   the accuracy bars of poster panel 6 are close but not identical.
 - **The guarantee is about `p` as the verification pass computes it.** In 16-bit floating point on a GPU,
   the full model's probabilities depend slightly on the shape of the call that computes them (how many
   requests and positions are in the batch). Verification scores `k + 1` positions per request in one
   call; plain decoding scores one. The two calls agree to rounding error, not bit for bit: in a dedicated
   audit, single-position calls gave different filtered probabilities on 10,202 of 84,608 rows. "Lossless"
-  in this project therefore means: distributed as the full model's verification pass, which equals plain
-  decoding of the same state in a call of the same shape.
+  in this project therefore means: distributed as the full model's verification pass. On the states we
+  audited, that pass equals plain decoding of the same state in a call of the same shape.
 
 ## What every measured run is checked for
 

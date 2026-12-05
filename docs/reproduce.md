@@ -9,8 +9,14 @@ export HF_HOME=$PWD/hf_cache TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=3 \
 RUN="uv run --project code/envs/hf python code/scripts/run_isolated_jit.py --"
 ```
 
-After the quantization step below, which downloads its calibration text, also set
-`export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1` so that nothing is fetched during measurements.
+`quantize.py` loads the model from the cache's default revision and downloads its calibration text
+(`HuggingFaceH4/ultrachat_200k`, split `train_sft`; we did not record its revision). To make sure it
+quantizes the pinned model and not a newer upload, fetch the calibration text first and then work offline:
+
+```sh
+uv run --project code/envs/quant python -c "from datasets import load_dataset; load_dataset('HuggingFaceH4/ultrachat_200k', split='train_sft')"
+export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1
+```
 
 `run_isolated_jit.py` gives each run its own kernel build cache, so that two runs cannot share a
 half-written compiled kernel.
@@ -59,11 +65,12 @@ needs 36 rows. The planner rejects it.
 
 `plan.py` reads all proofs from `results/proofs/` (or `$QSPEC_PROOFS`), under the folder names used above.
 
-**Workload files** fix the 60 requests (30 problems, two seeds) and their order. They are committed in
+**Workload files** fix the 60 requests (30 problems, two seeds) and their order; the Qwen3-8B workload with
+answers up to 16,384 tokens has 30 requests (one seed). They are committed in
 `experiments/poster/data/workloads/` and `plan.py` uses them directly. They are our original files with the
 absolute paths of our cluster removed and the fingerprint recomputed; the original fingerprint is kept in the
-field `original_fingerprint`. `scripts/prepare_real_workload.py` and `prepare_real_workload_8b.py` are the
-scripts that built them from a plain vLLM run.
+field `original_fingerprint`. They were built from a plain vLLM run by
+`archive/scripts/prepare_aligned_real_workload.py` (Qwen3-1.7B) and `scripts/prepare_real_workload_8b.py`.
 
 Qwen3-1.7B needs the same steps: quantize and densify with `--model Qwen/Qwen3-1.7B`, then
 
@@ -100,7 +107,7 @@ bash code/experiments/poster/run_all.sh 8b_b8_c8192    # the headline workload, 
 bash code/experiments/poster/run_all.sh                # everything: about 100 GPU-hours
 ```
 
-Each job is one invocation of `scripts/benchmark_real_8b.py`, which stops itself after at most 2,800 seconds
+Each job is one invocation of `scripts/benchmark_real_8b.py`, whose controller gives the run a budget of 2,800 seconds
 (47 minutes); most took 15 to 25 minutes including model loading. For sparse drafts the job then runs a
 separate validation of that run (section 5), which is not included in that limit. Finished jobs are skipped,
 so the command can be restarted. `run_all.sh` prints how many jobs failed and exits with a non-zero status
@@ -125,7 +132,8 @@ table holds only those runs; a speedup needs the full model's run of the same ba
 and repeat. The check "two repeats give identical tokens" needs both repeats, and panel 1 needs the
 instrumented runs, so both stay empty for a single pair.
 
-To plot your own table (panel 5's second group always uses the committed `switching_gate.json`):
+To plot your own table once the whole grid is measured (the figure script needs all 15 workloads and fails
+on a partial table; panel 5's second group always uses the committed `switching_gate.json`):
 
 ```sh
 uv run --no-project --with matplotlib --with numpy python code/poster/make_figures.py results/poster_grid/grid.csv \
