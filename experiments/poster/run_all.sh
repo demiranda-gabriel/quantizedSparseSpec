@@ -7,10 +7,19 @@ set -u
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd); FP=$(cd "$HERE/../../.." && pwd)
 G=${QSPEC_GRID:-results/poster_grid}
 [ -f "$FP/$G/jobs.json" ] || python3 "$HERE/plan.py"
-python3 - "$FP/$G/jobs.json" "$@" <<'PY' | while read -r NAME; do bash "$HERE/run_job.sh" "$NAME" || echo "[grid] FAILED $NAME"; done
+NAMES=$(python3 - "$FP/$G/jobs.json" "$@" <<'PY'
 import json, sys
 jobs = json.load(open(sys.argv[1])); prefixes = tuple(sys.argv[2:])
 for j in jobs['timing'] + jobs['profile']:
     if not prefixes or j['name'].startswith(prefixes):
         print(j['name'])
 PY
+)
+[ -n "$NAMES" ] || { echo "[grid] no planned run starts with: $*"; exit 2; }
+FAILED=0; TOTAL=0
+for NAME in $NAMES; do
+  TOTAL=$((TOTAL+1))
+  bash "$HERE/run_job.sh" "$NAME" || { echo "[grid] FAILED $NAME"; FAILED=$((FAILED+1)); }
+done
+echo "[grid] $TOTAL jobs, $FAILED failed"
+[ "$FAILED" = 0 ]

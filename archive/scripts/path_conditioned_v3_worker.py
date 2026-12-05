@@ -18,9 +18,9 @@ def run(plan,out,attempt,max_seconds):
     from qspec.w4_manifest_versions import install_versioned_loader
     from qspec.real_modes import ModeEngine
     from qspec_archive.path_storage_projection import ProjectedDiagnostic as LiveDiagnostic
-    from qspec_archive.path_conditioned import instrumented_step
+    from qspec.path_conditioned import instrumented_step
     from qspec_archive.path_coverage import CoveragePool,assign_phase
-    from qspec_archive.path_state import StorageLimit
+    from qspec.path_state import StorageLimit
     from scripts.diagnose_path_conditioned_v3 import summarize
     install_versioned_loader(artifact)
     cfg=plan['native_plan']['config'];unit=plan['source_result']['unit'];workload=json.loads(Path(cfg['workload_path']).read_text())

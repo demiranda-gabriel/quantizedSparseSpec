@@ -3,7 +3,7 @@ from __future__ import annotations
 import collections,json
 from pathlib import Path
 import numpy as np
-from qspec_archive.native_preservation import POLICY,fingerprint,blocks
+from .native_preservation import POLICY,fingerprint,blocks
 
 POLICY_FP='ea0b65435514f6d14ecd03d84533762d3c76af38ef3f4e96094895420b8716f8'
 

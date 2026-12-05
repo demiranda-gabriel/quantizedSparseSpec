@@ -3,7 +3,7 @@ from __future__ import annotations
 import json,math
 from pathlib import Path
 from qspec.generation import atomic_json
-from qspec_archive.path_state import StorageLimit
+from qspec.path_state import StorageLimit
 from qspec_archive.path_conditioned_v2 import CoverageDiagnostic
 
 GIB=1024**3

@@ -4,8 +4,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
-from qspec_archive.path_state import Budget,KVJournal,StorageLimit,reconstruct,validate_refs
-from qspec_archive.path_conditioned import LiveDiagnostic,strata,instrumented_step
+from qspec.path_state import Budget,KVJournal,StorageLimit,reconstruct,validate_refs
+from qspec.path_conditioned import LiveDiagnostic,strata,instrumented_step
 
 
 def test_exact_delta_journal_handles_changed_old_rows_rollback_and_regrowth(tmp_path):
@@ -106,7 +106,7 @@ def exercise_live(tmp_path,monkeypatch,different_single,poison=None):
 def test_both_live_startups_use_real_resource_validator(tmp_path,monkeypatch,arm,mode):
     import qspec.w4_draft as draft
     import qspec.w4_manifest_versions as versions
-    import qspec_archive.path_conditioned as diagnostic
+    import qspec.path_conditioned as diagnostic
     from test_w4_draft import tiny_config
     from scripts import path_conditioned_worker as worker
     class Validated(Exception):pass

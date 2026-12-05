@@ -4,12 +4,12 @@ import array,hashlib,json,inspect,textwrap
 from pathlib import Path
 import numpy as np
 import torch
-from qspec.generation import atomic_json
-from qspec_archive.native_gate2 import executor
-from qspec.real_trace import ProbabilitySnapshot,save_trace
-from qspec.spec import warp_probs
-from qspec.w4_overlay import digest
-from qspec_archive.path_state import Budget,KVJournal,validate_refs
+from .generation import atomic_json
+from .native_gate2 import executor
+from .real_trace import ProbabilitySnapshot,save_trace
+from .spec import warp_probs
+from .w4_overlay import digest
+from .path_state import Budget,KVJournal,validate_refs
 
 
 def strata(iterations,k,steps):

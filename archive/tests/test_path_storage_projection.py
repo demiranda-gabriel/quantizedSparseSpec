@@ -3,7 +3,7 @@ import json,types
 from pathlib import Path
 import pytest
 from qspec_archive.path_storage_projection import projection,check_projection,PROJECTION_POLICY,ProjectedDiagnostic,GIB
-from qspec_archive.path_state import StorageLimit
+from qspec.path_state import StorageLimit
 
 
 def plan(tmp_path):
@@ -70,7 +70,7 @@ def test_v3_worker_real_loader_boundary_and_projection_sealed_incomplete(tmp_pat
     monkeypatch.setattr(versions,'install_versioned_loader',lambda m:None)
     monkeypatch.setattr(p,'ProjectedDiagnostic',lambda *a:types.SimpleNamespace(close=lambda:None,cases=[],complete=False,coverage=types.SimpleNamespace(retired={})))
     monkeypatch.setattr(original,'instrumented_step',lambda x:x)
-    import qspec_archive.path_conditioned as capture
+    import qspec.path_conditioned as capture
     monkeypatch.setattr(capture,'instrumented_step',lambda x:x)
     class Engine:
         def __init__(self,model,pool,workload,*a,**kw):self.workload=workload

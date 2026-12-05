@@ -6,8 +6,8 @@ tried, including the negative results that the poster reports.
 
 | Folder | Contents |
 |---|---|
-| `qspec_archive/` | 31 library modules: Hugging Face emulations of the drafts, the on-the-fly adaptive controller, reference-test diagnostics, path-conditioned variants, cost models. |
-| `scripts/` | 80 entry points for those experiments, plus the launchers of two earlier measurement rounds (`p6_campaign/`, `p7_campaign/`). |
+| `qspec_archive/` | 27 library modules: Hugging Face emulations of the drafts, the on-the-fly adaptive controller, reference-test diagnostics, path-conditioned variants, cost models. |
+| `scripts/` | 79 entry points for those experiments, plus the launchers of two earlier measurement rounds (`p6_campaign/`, `p7_campaign/`). |
 | `tests/` | CPU tests for the archived modules. |
 | `docs/` | Design notes for the archived experiments. |
 | `reports/` | Earlier internal reports. Their numbers are superseded by the poster. |
@@ -29,6 +29,8 @@ tried, including the negative results that the poster reports.
 ## Status
 
 The archived modules import the maintained package (`qspec`) and each other (`qspec_archive`).
-Run their tests with `pytest archive/tests` from the repository root. The archived *scripts* were
+Run their tests with `pytest archive/tests` from the repository root: 181 of 216 pass in place. The
+other 35 look for scripts and engine sources at their locations before the split and fail with
+`FileNotFoundError`; they were not rewritten. The archived *scripts* were
 last run at git tag `poster-runs`, where they sit in `scripts/` next to the scripts they call;
 check out that tag to rerun one of them.

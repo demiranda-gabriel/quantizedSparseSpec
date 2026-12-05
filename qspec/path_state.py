@@ -3,8 +3,8 @@ from __future__ import annotations
 import hashlib,json
 from pathlib import Path
 import numpy as np
-from qspec.generation import atomic_json
-from qspec.w4_overlay import digest
+from .generation import atomic_json
+from .w4_overlay import digest
 
 
 class StorageLimit(RuntimeError):pass

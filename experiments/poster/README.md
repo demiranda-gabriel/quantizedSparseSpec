@@ -5,7 +5,7 @@ draft lengths 2 to 7 × 15 workloads of Qwen3-8B and 3 of Qwen3-1.7B × 2 repeat
 
 | File | Role | Needs |
 |---|---|---|
-| `verify.py` | Recomputes every number printed on the poster from `data/` and compares | nothing (Python 3.8+) |
+| `verify.py` | Recomputes the speed and accuracy numbers of the poster from `data/` and compares | nothing (Python 3.8+) |
 | `plan.py` | Writes the list of runs, `jobs.json` | CPU |
 | `dryrun.py` | Validates every planned run without a GPU | CPU, setup done |
 | `run_job.sh` | Runs one job and its validation | one A100 |

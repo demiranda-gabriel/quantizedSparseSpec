@@ -52,10 +52,12 @@ holds about 65,000 cached tokens in total, so attention is a much smaller share 
 
 Sampling with top-k 20 and top-p 0.95 was implemented upstream by sorting all 151,936 vocabulary scores
 for every sampled position. After top-k only 20 scores survive, so the sorted row is known without
-sorting. `qspec/fast_warp.py` builds it directly and then does the same arithmetic. This cut the time
-outside the model from about 12 ms to 4 ms per round and is bitwise equal to the sorted version. The
-unmodified model uses the same code and became 3 to 4.5% faster; drafting became 6 to 11% faster, because
-it samples about twice as many positions per generated token.
+sorting. `qspec/fast_warp.py` builds it directly and then does the same arithmetic. At batch 16 with answers
+up to 4,096 tokens this cut the sampling time from about 12 ms to 4 ms per round, and it is bitwise equal to
+the sorted version. Together with the other loop optimizations, the unmodified model became 3 to 4.5% faster
+at batch 8 and 16 and drafting 6 to 11% faster, because drafting samples about twice as many positions per
+generated token (at batch 32 with short answers: about 10% and 19 to 21%). The measurements are in
+`archive/results_summary/p7_20261129/t2_report.md`.
 
 ## Terms used in the code and data
 

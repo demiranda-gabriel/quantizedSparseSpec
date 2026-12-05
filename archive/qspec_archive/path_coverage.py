@@ -3,7 +3,7 @@ from __future__ import annotations
 import json,zipfile,hashlib,threading
 from pathlib import Path
 import numpy as np
-from qspec_archive.path_state import Budget,KVJournal
+from qspec.path_state import Budget,KVJournal
 from qspec.generation import atomic_json
 from qspec.real_workload import RefillPool
 

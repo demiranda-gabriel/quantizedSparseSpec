@@ -1,4 +1,4 @@
-"""Check every number printed on the poster against the committed results. No GPU, standard library only.
+"""Check the poster's speed and accuracy numbers against the committed results. No GPU, standard library only.
 
 Usage, from the repository root:
     python3 experiments/poster/verify.py              recompute the poster's numbers from the data files
@@ -8,6 +8,14 @@ Usage, from the repository root:
 Each check recomputes one number from experiments/poster/data/ with a few lines of plain Python, independently
 of the plotting code, and compares it with the value printed on the poster. The script exits with status 1 if
 any check fails. To change the data and see a check fail is a fair test that it is not vacuous.
+
+What is checked: the nine cost ratios of panel 1, the best draft and speedup of the 15 cells of panel 4, the
+three headline speedups and the sparse-attention range of panel 3, the four bars of panel 5, the twelve bars
+of panel 6 and their noise band, the Qwen3-1.7B range, and the count of measured and validated runs.
+What is not checked here: the individual points of panels 2 and 3 (only --figures covers them, by comparing
+with values saved by the same plotting code), the setup facts (problems, seeds, sampling settings, hardware),
+and numbers quoted from other papers. The speedups are read from column ratio_all of the table; rebuilding
+that column from run directories is the job of build_table.py and needs the runs themselves.
 
 Definitions
     speedup of a run   tokens per second / tokens per second of the full model in the same cohort (column ratio_all)
@@ -174,10 +182,15 @@ def small_model_and_validation(rows):
     check('takeaway 5', 'largest batch x answer cap that was measured (tokens)', max(r['batch'] * r['cap'] for r in measured if r['model'] == M8), 65536)
 
 
+FIGURES = ('fig_draft_cost', 'fig_accept', 'fig_speedup_vs_k', 'fig_regime_map', 'fig_adaptive', 'fig_accuracy')
+
+
 def figures():
     """Rebuild the figures into a temporary directory and compare the plotted numbers with the committed ones."""
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([sys.executable, str(REPO / 'poster' / 'make_figures.py'), '--out', tmp], check=True, stdout=subprocess.DEVNULL)
+        made = sorted(p.name.replace('_values.json', '') for p in Path(tmp).glob('*_values.json'))
+        check('figures', 'the six poster figures were rebuilt', made, sorted(FIGURES))
         for new in sorted(Path(tmp).glob('*_values.json')):
             old = REPO / 'poster' / 'figures' / new.name
             check('figures', 'plotted values of %s equal the committed ones' % new.name.replace('_values.json', ''),

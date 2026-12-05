@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
-from qspec_archive.native_gate2 import POLICY,POLICY_FP,check_policy,source_paths,block_specs,sparse_distance
+from qspec.native_gate2 import POLICY,POLICY_FP,check_policy,source_paths,block_specs,sparse_distance
 from qspec_archive.native_gate2_reference import run_blocks
 from qspec.real_trace import save_trace
 from test_pillar_controls import native_harness,ROOT

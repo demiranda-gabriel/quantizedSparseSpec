@@ -28,6 +28,7 @@ COMMIT = subprocess.run(['git', '-C', str(HERE), 'rev-parse', '--short', 'HEAD']
 ARM = dict(base='bf16_full', q4='w4_full', sparse20='bf16_sparse', q4_sparse20='w4_sparse')
 SPARSE = ('sparse20', 'q4_sparse20')
 M8, M17 = 'Qwen/Qwen3-8B', 'Qwen/Qwen3-1.7B'
+WORKLOADS = CODE + '/experiments/poster/data/workloads'      # the 60 requests of each run, committed
 PROOFS = os.environ.get('QSPEC_PROOFS', 'results/proofs')   # per-GPU proof files, see docs/reproduce.md section 1
 # Attention-kernel proof per (model, draft length). k=8 is rejected on Qwen3-8B (the upstream score kernel has a
 # 32-row tile and k=8 needs 36 rows), so k=7 is the largest draft length that fits.
@@ -52,10 +53,10 @@ def tag(model):
 def run(name, model, setting, batch, cap, k, profile=False):
     gk = k if k else 4          # base: k only selects the gate file; no speculation
     if model == M8:
-        workload = 'results/P5_astra/workload/workload.json' if cap == 16384 else 'results/P2/real_workload_8b/workload.json'
+        workload = WORKLOADS + ('/qwen3_8b_cap16384.json' if cap == 16384 else '/qwen3_8b.json')
         manifest = MANIFEST8.get(batch, MANIFEST8_DEFAULT)
     else:
-        workload = 'results/P2/real_workload_1p7b/workload.json'
+        workload = WORKLOADS + '/qwen3_1p7b.json'
         manifest = MANIFEST17
     args = [CODE + '/scripts/run_isolated_jit.py', '--', CODE + '/scripts/benchmark_real_8b.py', '--model', model,
             '--workload', workload, '--manifest', manifest, '--native-gate', GATE[model, gk], '--batches', batch, '--k', gk,

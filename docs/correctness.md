@@ -16,7 +16,10 @@ Two consequences are easy to get wrong.
 - **The guarantee is about `p` as the verification pass computes it.** In 16-bit floating point on a GPU,
   the full model's probabilities depend slightly on the shape of the call that computes them (how many
   requests and positions are in the batch). Verification scores `k + 1` positions per request in one
-  call; plain decoding scores one. The two calls agree to rounding error, not bit for bit.
+  call; plain decoding scores one. The two calls agree to rounding error, not bit for bit: in a dedicated
+  audit, single-position calls gave different filtered probabilities on 10,202 of 84,608 rows. "Lossless"
+  in this project therefore means: distributed as the full model's verification pass, which equals plain
+  decoding of the same state in a call of the same shape.
 
 ## What every measured run is checked for
 
@@ -46,12 +49,15 @@ All 294 measured runs in `experiments/poster/data/grid.csv` passed (column `vali
 
 - **Agreement with an independent implementation.** Two reference tests compared the engine's output
   distribution with token-by-token decoding in other software. They failed for every setting, *including
-  the unmodified model with no drafting*. The cause is the call-shape dependence described above, which
-  exists in the engine before any of our changes. The tests therefore could not separate a drafting error
-  from ordinary 16-bit rounding. The evidence we have is the narrower set of checks listed above. The
+  the unmodified model with no drafting*. The call-shape dependence described above, which exists in the
+  engine before any of our changes, was shown to contribute; we did not isolate every cause. The tests
+  therefore could not separate a drafting error from ordinary 16-bit rounding (verdict in
+  `archive/results_summary/p7_20261129/ref_verdict.md`). The evidence we have is the narrower set of checks listed above. The
   diagnosis code is in `archive/` (`qspec_archive/p7_ref.py`).
-- **Statistical equivalence of answer quality.** Panel 6 shows the drafts within the sampling noise of one
-  run of the full model (about 6 points on 60 problems). That is the absence of a detectable change, not a
+- **Statistical equivalence of answer quality.** Panel 6 shows the drafts within the calculated sampling
+  noise of one run of the full model (about 6 points on 60 problems). The band is a binomial standard
+  error, not a measured spread: the two repeats of the full model share a seed and score identically
+  (for example 24 of 30 twice at batch 4, where all four 4-bit runs scored 25 of 30). That is the absence of a detectable change, not a
   test of equivalence; 60 answers cannot detect a difference of two or three points.
 - **Per-token checks on the timed runs.** The runs behind the speedups are timing-only: they skip
   per-token probability recording, because recording slows the engine. The checks above run on companion

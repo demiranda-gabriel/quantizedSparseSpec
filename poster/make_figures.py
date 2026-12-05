@@ -347,8 +347,8 @@ def fig_adaptive(rows, a):
 def fig_accuracy(rows, a):
     """Share of the scored answers graded correct, full model against each draft, at the three workloads with
     answers long enough to finish (cap >= 4,096). Bars: mean over runs (draft lengths and repeats); whiskers:
-    lowest and highest run. Data: data/accuracy_p8.json, written by make_accuracy_json.py from the stored grades."""
-    acc = [r for r in json.load(open(os.path.join(DATA, "accuracy.json"))) if r["model"] == a.model and r["n"]]
+    lowest and highest run. Data: accuracy.json, written by experiments/poster/accuracy.py from the stored grades."""
+    acc = [r for r in json.load(open(a.accuracy)) if r["model"] == a.model and r["n"]]
     cells = ((16, 4096), (8, 8192), (4, 16384))
     order = ("base", "q4", "sparse20", "q4_sparse20")
     fig, ax = plt.subplots(figsize=(W3H, 2.6))
@@ -386,6 +386,8 @@ def fig_accuracy(rows, a):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("grid", nargs="?", default=os.path.join(DATA, "grid.csv"))
+    ap.add_argument("--accuracy", default=os.path.join(DATA, "accuracy.json"),
+                    help="graded answers per run; pass your own when you pass your own grid (see accuracy.py)")
     ap.add_argument("--suffix", default="")
     ap.add_argument("--model", default="Qwen3-8B")
     ap.add_argument("--out", default=os.path.join(HERE, "figures"))

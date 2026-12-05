@@ -1,0 +1,23 @@
+{"layer": 16, "projection": "wqkv", "rows": 8, "stage": "numeric_and_timing_gate"}
+{"layer": 16, "projection": "o_proj", "rows": 8, "stage": "numeric_and_timing_gate"}
+{"layer": 16, "projection": "w12", "rows": 8, "stage": "numeric_and_timing_gate"}
+{"layer": 16, "projection": "down_proj", "rows": 8, "stage": "numeric_and_timing_gate"}
+{"layer": 16, "projection": "wqkv", "rows": 16, "stage": "numeric_and_timing_gate"}
+{"layer": 16, "projection": "o_proj", "rows": 16, "stage": "numeric_and_timing_gate"}
+{"layer": 16, "projection": "w12", "rows": 16, "stage": "numeric_and_timing_gate"}
+{"layer": 16, "projection": "down_proj", "rows": 16, "stage": "numeric_and_timing_gate"}
+{"layer": 16, "projection": "wqkv", "rows": 32, "stage": "numeric_and_timing_gate"}
+{"layer": 16, "projection": "o_proj", "rows": 32, "stage": "numeric_and_timing_gate"}
+{"layer": 16, "projection": "w12", "rows": 32, "stage": "numeric_and_timing_gate"}
+{"layer": 16, "projection": "down_proj", "rows": 32, "stage": "numeric_and_timing_gate"}
+Traceback (most recent call last):
+  File "<project>/code/scripts/marlin_gate_worker.py", line 185, in <module>
+    if __name__=='__main__':main()
+                            ^^^^^^
+  File "<project>/code/scripts/marlin_gate_worker.py", line 159, in main
+    check['output_checks'].append(dict(rows=M,case='changed_input_graph',dense_bf16=compare(out,dense_out,cfg['tolerances']['dense_bf16']),
+                                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<project>/code/scripts/marlin_gate_worker.py", line 55, in compare
+    if not passes(metrics,tolerance):raise AssertionError(f'Predeclared numeric gate failed:{metrics}/{tolerance}')
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Predeclared numeric gate failed:{'relative_l2': 0.0026359171606600285, 'max_scaled_error': 1.241490125656128, 'max_abs': 0.25, 'reference_rms': 2.9774434566497803}/{'relative_l2': 0.01, 'rtol': 0.02, 'atol_rms': 0.02}

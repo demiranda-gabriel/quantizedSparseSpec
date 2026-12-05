@@ -4,7 +4,7 @@ import argparse,fcntl,json,os,subprocess,sys,time
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from qspec.generation import PROJECT,atomic_json
-from qspec_archive.native_gate2 import POLICY,POLICY_FP,check_policy,source_paths,block_specs
+from qspec.native_gate2 import POLICY,POLICY_FP,check_policy,source_paths,block_specs
 from qspec.real_workload import fp
 from qspec.w4_overlay import digest
 from qspec.sparsespec_build import assert_compute_node,build_environment

@@ -7,7 +7,7 @@ from qspec.generation import PROJECT,atomic_json
 from qspec.real_workload import fp
 from qspec.w4_overlay import digest
 from qspec.sparsespec_check import fingerprint
-from qspec_archive.native_gate2 import check_policy
+from qspec.native_gate2 import check_policy
 
 
 def run(plan,unit,out,max_seconds):

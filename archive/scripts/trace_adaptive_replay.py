@@ -24,7 +24,7 @@ def run_child(plan, out, start, count, held):
     import numpy as np
     import torch
     from qspec_archive.adaptive_engine import AdaptiveEngine
-    from qspec_archive import path_conditioned as audit
+    from qspec import path_conditioned as audit
     from scripts import adaptive_worker
     original_run = AdaptiveEngine.run
 

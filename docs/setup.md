@@ -63,27 +63,40 @@ private copy inside each run's output directory.
 Build the engine on a GPU node:
 
 ```sh
-uv run --project code/envs/hf python code/scripts/build_sparsespec.py --dry-run --out results/build/preflight   # safe anywhere
-uv run --project code/envs/hf python code/scripts/build_sparsespec.py --max-jobs 3 --out results/build/sm80     # GPU node
+uv run --project code/envs/hf python code/scripts/build_sparsespec.py --dry-run --out results/D/preflight   # safe anywhere
+uv run --project code/envs/hf python code/scripts/build_sparsespec.py --max-jobs 3 --out results/D/sm80     # GPU node
 ```
 
-The real build writes `kernel_gate.json` and `DONE`. Details are in `docs/notes/sparsespec_build.md`.
+The real build writes `kernel_gate.json` and `DONE`. Keep the output path `results/D/sm80`: the proof scripts
+read the build record from there. Details are in `docs/notes/sparsespec_build.md`.
 
 ## Models and data
 
+The exact revisions we used are frozen in `experiments/poster/data/hf_revisions.json`. Put that file in place
+first, so that the download uses those revisions and not the newest ones, then download (network needed):
+
 ```sh
+mkdir -p hf_cache && cp code/experiments/poster/data/hf_revisions.json hf_cache/qspec_manifest.json
+export HF_HOME=$PWD/hf_cache
 uv run --project code/envs/hf python code/scripts/prepare_data.py --out results/data
+uv run --project code/envs/hf hf download Qwen/Qwen3-8B --revision b968826d9c46dd6066d109eabc6255188de91218
 ```
 
-This downloads and pins Qwen3-1.7B and the three benchmarks (MATH-500, AIME 2024, AIME 2025).
+`prepare_data.py` downloads the small models and the three benchmarks (MATH-500, AIME 2024, AIME 2025);
+Qwen3-8B is downloaded separately by the last command.
 
 | Item | Identifier |
 |---|---|
 | Small model | `Qwen/Qwen3-1.7B` at revision `70d244cc86ccca08cf5af4e1e306ecf908b1ad5e` |
 | Large model | `Qwen/Qwen3-8B` at revision `b968826d9c46dd6066d109eabc6255188de91218` |
 
-`prepare_data.py` pins only the small models. Qwen3-8B has to be downloaded into `hf_cache/` and added to
-`hf_cache/qspec_manifest.json` by hand; `docs/notes/qwen3_8b_readiness.md` gives the steps.
+## How far this guide was tested
+
+We ran every step on one cluster, where the folders above were built up over several weeks. For this
+release we checked from a fresh clone that the no-GPU verification runs, that the planner reproduces the
+list of runs, and that the engine's pre-run check accepts the committed workload files together with our
+existing proof files. We did not rebuild the environments, the engine, the 4-bit weights and the proofs
+from an empty directory, so expect to adapt paths or commands in those steps.
 
 ## What comes next
 

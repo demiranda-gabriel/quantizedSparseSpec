@@ -6,7 +6,7 @@ import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from qspec.generation import PROJECT,atomic_json
 from qspec.real_workload import fp
-from qspec_archive.path_conditioned import strata
+from qspec.path_conditioned import strata
 from qspec.sparsespec_build import assert_compute_node,build_environment
 from qspec.w4_overlay import digest
 
@@ -76,7 +76,7 @@ def main():
         if (out/'FAILED.json').exists():raise RuntimeError('Path diagnostic failed/incomplete; inspect FAILED.json')
         if summarize(plan,out)['complete']:return
         from qspec_archive.path_storage_projection import check_projection
-        from qspec_archive.path_state import StorageLimit
+        from qspec.path_state import StorageLimit
         try:check_projection(plan,out,attempt=len((out/'attempts.jsonl').read_text().splitlines()) if (out/'attempts.jsonl').exists() else 0)
         except StorageLimit as error:
             atomic_json(out/'FAILED.json',dict(data_status='INCOMPLETE',reason='storage_projection',error=str(error)));summarize(plan,out,status='INCOMPLETE',reason=str(error));return

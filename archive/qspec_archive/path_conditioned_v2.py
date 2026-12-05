@@ -5,13 +5,13 @@ from pathlib import Path
 import numpy as np
 import torch
 from concurrent.futures import ThreadPoolExecutor
-from qspec_archive.path_conditioned import ProxyCache,ProxyRequest,copy_state,sparse_metrics,instrumented_step
+from qspec.path_conditioned import ProxyCache,ProxyRequest,copy_state,sparse_metrics,instrumented_step
 from qspec_archive.path_coverage import Coverage,CompactBudget,ActiveJournal,keep_state
 from qspec.real_trace import ProbabilitySnapshot
 from qspec.spec import warp_probs
-from qspec_archive.native_gate2 import executor
+from qspec.native_gate2 import executor
 from qspec.w4_overlay import digest
-from qspec_archive.path_state import validate_refs
+from qspec.path_state import validate_refs
 
 class CoverageDiagnostic:
     def __init__(self,plan,out,attempt):

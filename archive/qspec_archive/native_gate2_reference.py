@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from qspec.generation import atomic_json
-from qspec_archive.native_gate2 import POLICY,executor,sparse_distance
+from qspec.native_gate2 import POLICY,executor,sparse_distance
 from qspec.real_trace import ProbabilitySnapshot,save_trace
 from qspec_archive.real_exactness import validate_trace
 from qspec.spec import warp_probs

@@ -6,7 +6,7 @@ import pytest
 import torch
 from qspec_archive.path_coverage import Coverage,coverage_spec,CompactBudget,ActiveJournal,keep_state
 from qspec_archive.path_conditioned_v2 import CoverageDiagnostic
-from qspec_archive.path_state import reconstruct
+from qspec.path_state import reconstruct
 
 
 def records():return [dict(entry=dict(observation_id=f'obs{i:02}',scored=True),output_ids=[1]*1000) for i in range(60)]

@@ -25,6 +25,7 @@ sources they were made with.
 | | `real_8b_worker.py` | The GPU worker of one setting: loads the model, runs the engine loop. | GPU |
 | | `benchmark_aligned_real.py`, `benchmark_aligned_real_modes.py`, `aligned_real_worker.py`, `aligned_real_modes_worker.py` | Earlier versions of the benchmark (Qwen3-1.7B only). The poster runs do not execute them, but `benchmark_real_8b.py` hashes them into every run's source fingerprint, so they must be present. | both |
 | Validate | `trace_sparse_replay.py` | Reruns a few rounds of a finished run with full recording. | GPU |
+| Validate | `diagnose_path_conditioned.py` | Summary of stored verification states; used by `trace_sparse_replay.py` in its optional stratified mode. | CPU |
 | | `analyze_sparse_replay.py` | Replays the recorded accept and reject decisions on CPU. | CPU |
 | | `check_real_modes_parity.py`, `analyze_real_components.py` | Compares two runs token by token; aggregates GPU timers by phase. | CPU |
 

@@ -31,3 +31,6 @@ for j in jobs['timing'] + jobs['profile']:
     print(j['name'], p.returncode, last[:300], flush=True)
 bad = {k: v for k, v in seen.items() if v[0]}
 print('checked', len(seen), 'failed', len(bad))
+if not seen:
+    sys.exit('no planned run matches ' + ' '.join(sys.argv[1:]))
+sys.exit(1 if bad else 0)

@@ -6,7 +6,7 @@ import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from qspec.generation import PROJECT,atomic_json
 from qspec.real_workload import fp
-from qspec_archive.path_conditioned import strata
+from qspec.path_conditioned import strata
 from qspec.sparsespec_build import assert_compute_node,build_environment
 from qspec.w4_overlay import digest
 
