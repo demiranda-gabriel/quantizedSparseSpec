@@ -190,6 +190,19 @@ run, and what was not established.
 - **The code targets one setup.** It expects the directory layout of `docs/setup.md`, an A100, and
   per-GPU proof files that have to be regenerated on your hardware.
 
+## Reading the poster precisely
+
+The poster is frozen as submitted. Five of its phrases are shorter than the evidence allows; this is how to
+read them.
+
+| On the poster | Precise statement |
+|---|---|
+| "Same answers, faster" (takeaway 1) and "the output is unchanged" (panel "Idea") | Same sampling distribution, not the same tokens. A drafted run gives a different sample from plain decoding, as a second seed would. |
+| "the output is exactly the full model's" (panel 2) | Each token is distributed as the probabilities the full model computes in the verification pass. On the states we audited these equal plain decoding in a call of the same shape; calls of different shape agree to rounding error. See [`docs/correctness.md`](docs/correctness.md). |
+| "accuracy within run-to-run spread" (takeaway 1) | Every draft's mean accuracy is within one calculated binomial standard error of the full model's. The spread was not measured: the full model's two repeats share a seed and score identically. |
+| "two seeds each" (setup) | True except for the Qwen3-8B workload with answers up to 16,384 tokens, which uses one seed (30 graded answers). |
+| "relative to the full model in the same run" (setup) | Relative to the full model in a separate job with the same batch size, answer length and repeat. |
+
 ## Credits and licence
 
 The engine is [SparseSpec](https://github.com/sspec-project/SparseSpec) (arXiv:2512.01278), with GPU
