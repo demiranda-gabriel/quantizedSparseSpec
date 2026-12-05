@@ -71,14 +71,18 @@ uv sync --project envs/hf
 OMP_NUM_THREADS=2 uv run --project envs/hf pytest tests -q
 ```
 
-**Level 2: one A100, about two hours after setup.** Rerun the headline workload (batch 8, answers up to
-8,192 tokens, both repeats) and rebuild its rows of the table. Setup takes longer than the run, because
-the engine and the 4-bit weights have to be built first; follow [`docs/setup.md`](docs/setup.md), then:
+**Level 2: one A100, about one hour after setup.** Rerun the two runs behind the headline number: the
+unmodified model and the best draft (4-bit + sparse, draft length 7) at batch 8 with answers up to 8,192
+tokens. Each took us about 20 minutes, and the draft's run is followed by its validation. Setup takes
+longer than the runs, because the engine and the 4-bit weights have to be built first; follow
+[`docs/setup.md`](docs/setup.md) and section 1 of [`docs/reproduce.md`](docs/reproduce.md), then:
 
 ```sh
-bash code/experiments/poster/run_all.sh 8b_b8_c8192
-python code/experiments/poster/build_table.py
+bash code/experiments/poster/run_all.sh 8b_b8_c8192_r1_base 8b_b8_c8192_r1_q4_sparse20_k7
+uv run --project code/envs/hf python code/experiments/poster/build_table.py
 ```
+
+`run_all.sh 8b_b8_c8192` runs the whole workload instead (32 runs, about 10 GPU-hours).
 
 Run these two commands from the project directory that contains `code/` (see the setup guide). Then
 compare `results/poster_grid/grid.csv` with `experiments/poster/data/grid.csv`. On our GPU the two repeats

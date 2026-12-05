@@ -2,7 +2,7 @@
 # Run jobs of the grid one after another on the current GPU. Finished jobs are skipped, so it can be restarted.
 # Usage:  bash code/experiments/poster/run_all.sh [PREFIX ...]
 #   no argument      every job (about 100 GPU-hours on one A100)
-#   8b_b8_c8192      only jobs whose name starts with that prefix: the headline workload, both repeats, about 2 hours
+#   8b_b8_c8192      only jobs whose name starts with that prefix: the headline workload, 32 runs, about 10 GPU-hours
 set -u
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd); FP=$(cd "$HERE/../../.." && pwd)
 G=${QSPEC_GRID:-results/poster_grid}

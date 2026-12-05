@@ -12,8 +12,8 @@ Design of the grid
 - Settings: base = bf16_full, q4 = w4_full (4-bit weights), sparse20 = bf16_sparse (sparse attention, 20% of
   the context), q4_sparse20 = w4_sparse (both). The right-hand names are the engine's --arms values.
 
-The GATE and MANIFEST paths are per-GPU proof files that must exist before a run is accepted; the paths below
-are where the authors' proofs were written. docs/reproduce.md gives the commands that create them.
+The GATE and MANIFEST paths are per-GPU proof files that must exist before a run is accepted. They are read
+from results/proofs (or $QSPEC_PROOFS); docs/reproduce.md gives the commands that create them.
 """
 import json
 import os
@@ -24,22 +24,19 @@ PROJECT = HERE.parents[2]                      # <project>/code/experiments/post
 GRID = PROJECT / os.environ.get('QSPEC_GRID', 'results/poster_grid')   # run directories, job list, receipts
 REL = GRID.relative_to(PROJECT)
 CODE = 'code'
-COMMIT = subprocess.run(['git', '-C', str(HERE), 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip()
+COMMIT = subprocess.run(['git', '-C', str(HERE), 'rev-parse', '--short', 'HEAD'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True).stdout.strip()
 ARM = dict(base='bf16_full', q4='w4_full', sparse20='bf16_sparse', q4_sparse20='w4_sparse')
 SPARSE = ('sparse20', 'q4_sparse20')
 M8, M17 = 'Qwen/Qwen3-8B', 'Qwen/Qwen3-1.7B'
-GATE = {
-    (M8, 2): 'results/P6_astra/native_8b_k2/capacity_kernel_gate/result.json',
-    (M8, 3): 'results/P6_astra/native_8b_k3/capacity_kernel_gate/result.json',
-    (M8, 4): 'results/P7_perf/native_8b_k4/capacity_kernel_gate/result.json',
-    (M8, 6): 'results/P6_astra/native_8b_k6/capacity_kernel_gate/result.json',
-    # k=8 is rejected on Qwen3-8B (native score tile: packed_Q=36 > CTA_TILE_Q=32); k=7 is the largest that fits.
-    (M8, 7): str(REL / 'native_8b_k7/capacity_kernel_gate/result.json'),     # proof made for this grid
-    # Qwen3-1.7B proofs made for this grid
-    (M17, 4): str(REL / 'native_1p7b_k4/capacity_kernel_gate/result.json'),
-    (M17, 6): str(REL / 'native_1p7b_k6/capacity_kernel_gate/result.json'),
-}
-MANIFEST8 = {4: 'results/P4_astra/marlin_8b_b4/marlin_manifest.json', 24: 'results/P6_astra/marlin_b24/marlin_manifest.json'}
+PROOFS = os.environ.get('QSPEC_PROOFS', 'results/proofs')   # per-GPU proof files, see docs/reproduce.md section 1
+# Attention-kernel proof per (model, draft length). k=8 is rejected on Qwen3-8B (the upstream score kernel has a
+# 32-row tile and k=8 needs 36 rows), so k=7 is the largest draft length that fits.
+GATE = {(m, k): '%s/native_%s_k%d/capacity_kernel_gate/result.json' % (PROOFS, t, k)
+        for m, t, kk in ((M8, '8b', (2, 3, 4, 6, 7)), (M17, '1p7b', (4, 6))) for k in kk}
+# 4-bit kernel proof per batch size: one file covers batch 8, 16 and 32; batch 4 and 24 have their own.
+MANIFEST8 = {4: PROOFS + '/marlin_8b_b4/marlin_manifest.json', 24: PROOFS + '/marlin_8b_b24/marlin_manifest.json'}
+MANIFEST8_DEFAULT = PROOFS + '/marlin_8b/marlin_manifest.json'
+MANIFEST17 = PROOFS + '/marlin_1p7b/marlin_manifest.json'
 PANEL = ((32, 1024), (16, 4096), (8, 8192))
 CELLS8 = PANEL + ((4, 16384), (8, 4096), (16, 2048), (24, 2048), (16, 1024), (24, 1024))
 # Light-load cells below the memory limit (added 2026-12-02): do the best draft and draft length change at small batch?
@@ -56,10 +53,10 @@ def run(name, model, setting, batch, cap, k, profile=False):
     gk = k if k else 4          # base: k only selects the gate file; no speculation
     if model == M8:
         workload = 'results/P5_astra/workload/workload.json' if cap == 16384 else 'results/P2/real_workload_8b/workload.json'
-        manifest = MANIFEST8.get(batch, 'results/P2/marlin_gate_8b_fp32_v4/marlin_manifest.json')
+        manifest = MANIFEST8.get(batch, MANIFEST8_DEFAULT)
     else:
         workload = 'results/P2/real_workload_1p7b/workload.json'
-        manifest = 'results/P2/marlin_gate/marlin_manifest.json'
+        manifest = MANIFEST17
     args = [CODE + '/scripts/run_isolated_jit.py', '--', CODE + '/scripts/benchmark_real_8b.py', '--model', model,
             '--workload', workload, '--manifest', manifest, '--native-gate', GATE[model, gk], '--batches', batch, '--k', gk,
             '--arms', ARM[setting]] + (['--diagnostic-cap', cap] if cap < 16384 else []) + [

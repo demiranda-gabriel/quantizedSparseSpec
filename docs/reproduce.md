@@ -29,9 +29,9 @@ uv run --project code/envs/quant python code/scripts/densify.py  --model Qwen/Qw
 will be run. The grid uses one proof for batch sizes 8, 16 and 32, and separate ones for 4 and 24:
 
 ```sh
-$RUN code/scripts/check_marlin_draft_v4.py --model Qwen/Qwen3-8B --layers all --rows 8,16,32 --out results/P2/marlin_gate_8b_fp32_v4 --max-seconds 2700
-$RUN code/scripts/check_marlin_draft_v4.py --model Qwen/Qwen3-8B --layers all --rows 4       --out results/P4_astra/marlin_8b_b4      --max-seconds 2700
-$RUN code/scripts/check_marlin_draft_v4.py --model Qwen/Qwen3-8B --layers all --rows 24      --out results/P6_astra/marlin_b24        --max-seconds 2700
+$RUN code/scripts/check_marlin_draft_v4.py --model Qwen/Qwen3-8B --layers all --rows 8,16,32 --out results/proofs/marlin_8b     --max-seconds 2700
+$RUN code/scripts/check_marlin_draft_v4.py --model Qwen/Qwen3-8B --layers all --rows 4       --out results/proofs/marlin_8b_b4  --max-seconds 2700
+$RUN code/scripts/check_marlin_draft_v4.py --model Qwen/Qwen3-8B --layers all --rows 24      --out results/proofs/marlin_8b_b24 --max-seconds 2700
 ```
 
 **Proof that the attention kernels are correct at each draft length** `k` (the verification pass scores
@@ -47,9 +47,7 @@ done
 Draft length 8 is not available for Qwen3-8B: the upstream score kernel uses a 32-row tile, and `k = 8`
 needs 36 rows. The planner rejects it.
 
-Our own proofs were written by several earlier rounds of work, which is why `plan.py` lists them under
-different folders (`results/P6_astra/...`, `results/P7_perf/...`). Either write yours to the same paths, or
-edit the `GATE` and `MANIFEST8` tables at the top of `plan.py`.
+`plan.py` reads all proofs from `results/proofs/` (or `$QSPEC_PROOFS`), under the folder names used above.
 
 **Workload files.** These fix the 60 requests (30 problems, two seeds) and their order. Copy the committed
 ones into place:
@@ -61,14 +59,19 @@ cp code/experiments/poster/data/workloads/qwen3_1p7b.json        results/P2/real
 cp code/experiments/poster/data/workloads/qwen3_8b_cap16384.json results/P5_astra/workload/workload.json
 ```
 
-Qwen3-1.7B needs the same three steps with `--model Qwen/Qwen3-1.7B` (draft lengths 4 and 6).
+Qwen3-1.7B needs the same three steps with `--model Qwen/Qwen3-1.7B`: one 4-bit proof in
+`results/proofs/marlin_1p7b`, and attention proofs `results/proofs/native_1p7b_k4` and `native_1p7b_k6`.
 
 ## 2. Plan and check the grid (no GPU)
 
 ```sh
-python3 code/experiments/poster/plan.py      # writes results/poster_grid/jobs.json
-python3 code/experiments/poster/dryrun.py    # validates proofs, memory plan and arguments of every run
+PY="uv run --project code/envs/hf python"
+$PY code/experiments/poster/plan.py                  # writes results/poster_grid/jobs.json
+$PY code/experiments/poster/dryrun.py 8b_b8_c8192    # validates proofs, memory plan and arguments of these runs
 ```
+
+Without an argument `dryrun.py` checks every planned run. Each check hashes the proof files it needs and
+takes a few minutes.
 
 The plan has 304 timing runs and 45 instrumented runs. Ten of the timing runs (Qwen3-1.7B at batch 16 with
 answers up to 16,384 tokens) do not fit in memory and end as "not measured"; 294 are measured.
@@ -76,7 +79,8 @@ answers up to 16,384 tokens) do not fit in memory and end as "not measured"; 294
 ## 3. Run
 
 ```sh
-bash code/experiments/poster/run_all.sh 8b_b8_c8192    # the headline workload, both repeats: about 2 hours
+bash code/experiments/poster/run_all.sh 8b_b8_c8192_r1_base 8b_b8_c8192_r1_q4_sparse20_k7   # the headline pair: about 1 hour
+bash code/experiments/poster/run_all.sh 8b_b8_c8192    # the headline workload, 32 runs: about 10 GPU-hours
 bash code/experiments/poster/run_all.sh                # everything: about 100 GPU-hours
 ```
 
@@ -94,8 +98,8 @@ flags, use a new output directory; the engine refuses to resume into an old one.
 ## 4. Build the table and the figures
 
 ```sh
-python code/experiments/poster/build_table.py     # results/poster_grid/grid.csv
-python3 code/experiments/poster/accuracy.py results/poster_grid/grid.csv
+$PY code/experiments/poster/build_table.py     # results/poster_grid/grid.csv
+$PY code/experiments/poster/accuracy.py results/poster_grid/grid.csv
 ```
 
 To plot your own table: `python code/poster/make_figures.py results/poster_grid/grid.csv --out /tmp/figures`.

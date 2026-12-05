@@ -1,7 +1,9 @@
 """Check every planned run without a GPU: runs benchmark_real_8b.py --dry-run for each distinct configuration,
 which validates the proof files, the memory plan and the arguments. Output goes to <grid>/dry/.
 
-Usage, from the project directory:  python3 code/experiments/poster/dryrun.py
+Usage, from the project directory, with the hf environment:
+    uv run --project code/envs/hf python code/experiments/poster/dryrun.py [NAME_PART ...]
+With arguments, only runs whose name contains one of them are checked (for example 8b_b8_c8192).
 """
 import json
 import os
@@ -16,15 +18,14 @@ jobs = json.loads((GRID / 'jobs.json').read_text())
 seen = {}
 for j in jobs['timing'] + jobs['profile']:
     a = j['args'][2:]                       # drop run_isolated_jit.py --
-    key = tuple(x for i, x in enumerate(a) if i == 0 or a[i - 1] != '--out')
-    if any(x in key for x in sys.argv[1:]):
+    if sys.argv[1:] and not any(x in j['name'] for x in sys.argv[1:]):
         continue
     sig = (j['model'], j['setting'], j['batch'], j['cap'], j['k'], j['profile'])
     if sig in seen:
         continue
     out = str(REL / 'dry' / j['name'])
     a = a[:a.index('--out')] + ['--out', out, '--dry-run']
-    p = subprocess.run([sys.executable] + a, cwd=str(PROJECT), capture_output=True, text=True)
+    p = subprocess.run([sys.executable] + a, cwd=str(PROJECT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
     last = (p.stdout.strip().splitlines() or [''])[-1] if p.returncode == 0 else (p.stderr.strip().splitlines() or ['?'])[-1]
     seen[sig] = (p.returncode, last[:300])
     print(j['name'], p.returncode, last[:300], flush=True)
