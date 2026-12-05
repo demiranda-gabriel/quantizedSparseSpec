@@ -1,0 +1,218 @@
+{
+ "threshold": 0.05,
+ "rows": [
+  {
+   "trace": "eval_a",
+   "repeat": 1,
+   "table_tps": 1171.619586011236,
+   "table_seconds": 138.52704575599637,
+   "fixed_tps": {
+    "off": 944.452318001049,
+    "full:4": 1142.107679477039,
+    "full:6": 1165.2662869345072,
+    "sparse:4": 1148.7854364796397,
+    "sparse:6": 1146.6671976857765
+   },
+   "fixed_seconds": {
+    "off": 171.82868516165763,
+    "full:4": 142.88320001028478,
+    "full:6": 139.5011610845104,
+    "sparse:4": 142.11269991399604,
+    "sparse:6": 142.31330618800712
+   },
+   "best_fixed": "full:6",
+   "G": 0.005452229372775008,
+   "passes": false,
+   "table_switches": 2,
+   "table_transitional": 1,
+   "table_by_setting": {
+    "full:6": {
+     "seconds": 86.48652217167546,
+     "tokens": 68829
+    },
+    "sparse:6": {
+     "seconds": 51.899673231018824,
+     "tokens": 93468
+    }
+   },
+   "oracle_headroom_H": 0.012498520052069528,
+   "headroom_note": "H = boundary time of the best fixed arm / time if each occupancy level ran at the best fixed-arm rate observed at that level in this cohort; includes prefill inside boundaries; perfect prediction, free switching.",
+   "tokens": {
+    "table": 162301,
+    "off": 162284,
+    "full:4": 163188,
+    "full:6": 162556,
+    "sparse:4": 163257,
+    "sparse:6": 163186
+   },
+   "capped": {
+    "table": 116,
+    "off": 116,
+    "full:4": 118,
+    "full:6": 117,
+    "sparse:4": 118,
+    "sparse:6": 117
+   }
+  },
+  {
+   "trace": "eval_a",
+   "repeat": 2,
+   "table_tps": 1172.1182457490995,
+   "table_seconds": 139.7307827891782,
+   "fixed_tps": {
+    "off": 945.1718259008995,
+    "full:4": 1144.4405914188876,
+    "full:6": 1167.0313916837338,
+    "sparse:4": 1139.5633558910777,
+    "sparse:6": 1145.8320649432376
+   },
+   "fixed_seconds": {
+    "off": 171.69788133000839,
+    "full:4": 142.59193637799763,
+    "full:6": 139.29016919199785,
+    "sparse:4": 143.11622004769742,
+    "sparse:6": 142.56801236234605
+   },
+   "best_fixed": "full:6",
+   "G": 0.004358797973743167,
+   "passes": false,
+   "table_switches": 2,
+   "table_transitional": 1,
+   "table_by_setting": {
+    "full:6": {
+     "seconds": 86.89651229605079,
+     "tokens": 69235
+    },
+    "sparse:6": {
+     "seconds": 52.69246077723801,
+     "tokens": 94542
+    }
+   },
+   "oracle_headroom_H": 0.010785669349441473,
+   "headroom_note": "H = boundary time of the best fixed arm / time if each occupancy level ran at the best fixed-arm rate observed at that level in this cohort; includes prefill inside boundaries; perfect prediction, free switching.",
+   "tokens": {
+    "table": 163781,
+    "off": 162284,
+    "full:4": 163188,
+    "full:6": 162556,
+    "sparse:4": 163090,
+    "sparse:6": 163359
+   },
+   "capped": {
+    "table": 119,
+    "off": 116,
+    "full:4": 118,
+    "full:6": 117,
+    "sparse:4": 117,
+    "sparse:6": 117
+   }
+  },
+  {
+   "trace": "eval_b",
+   "repeat": 1,
+   "table_tps": 1043.6910010985378,
+   "table_seconds": 163.2485092049901,
+   "fixed_tps": {
+    "off": 837.7130990932252,
+    "full:4": 1030.8112445831637,
+    "full:6": 1043.1550648531636,
+    "sparse:4": 1028.3645438677443,
+    "sparse:6": 1042.379086332366
+   },
+   "fixed_seconds": {
+    "off": 202.81526000238955,
+    "full:4": 165.3183363059943,
+    "full:6": 163.01028076198418,
+    "sparse:4": 164.98915779599338,
+    "sparse:6": 163.61897723801667
+   },
+   "best_fixed": "full:6",
+   "G": 0.0005137646965742704,
+   "passes": false,
+   "table_switches": 4,
+   "table_transitional": 2,
+   "table_by_setting": {
+    "full:6": {
+     "seconds": 125.43905015721975,
+     "tokens": 102225
+    },
+    "sparse:6": {
+     "seconds": 37.11890703206882,
+     "tokens": 68124
+    }
+   },
+   "oracle_headroom_H": 0.012023563274967453,
+   "headroom_note": "H = boundary time of the best fixed arm / time if each occupancy level ran at the best fixed-arm rate observed at that level in this cohort; includes prefill inside boundaries; perfect prediction, free switching.",
+   "tokens": {
+    "table": 170381,
+    "off": 169901,
+    "full:4": 170412,
+    "full:6": 170045,
+    "sparse:4": 169669,
+    "sparse:6": 170553
+   },
+   "capped": {
+    "table": 116,
+    "off": 113,
+    "full:4": 116,
+    "full:6": 114,
+    "sparse:4": 114,
+    "sparse:6": 117
+   }
+  },
+  {
+   "trace": "eval_b",
+   "repeat": 2,
+   "table_tps": 1048.0606942754819,
+   "table_seconds": 162.42666186206043,
+   "fixed_tps": {
+    "off": 837.206863269439,
+    "full:4": 1030.0865134929493,
+    "full:6": 1042.0566636030412,
+    "sparse:4": 1020.1375341368063,
+    "sparse:6": 1035.5312560289065
+   },
+   "fixed_seconds": {
+    "off": 202.93789677799214,
+    "full:4": 165.4346482240071,
+    "full:6": 163.18210509978235,
+    "sparse:4": 165.88057427294552,
+    "sparse:6": 164.58701657503843
+   },
+   "best_fixed": "full:6",
+   "G": 0.005761712277412068,
+   "passes": false,
+   "table_switches": 4,
+   "table_transitional": 2,
+   "table_by_setting": {
+    "full:6": {
+     "seconds": 125.37945452984422,
+     "tokens": 103138
+    },
+    "sparse:6": {
+     "seconds": 36.357135405763984,
+     "tokens": 67063
+    }
+   },
+   "oracle_headroom_H": 0.015543609257959945,
+   "headroom_note": "H = boundary time of the best fixed arm / time if each occupancy level ran at the best fixed-arm rate observed at that level in this cohort; includes prefill inside boundaries; perfect prediction, free switching.",
+   "tokens": {
+    "table": 170233,
+    "off": 169901,
+    "full:4": 170412,
+    "full:6": 170045,
+    "sparse:4": 169221,
+    "sparse:6": 170435
+   },
+   "capped": {
+    "table": 114,
+    "off": 113,
+    "full:4": 116,
+    "full:6": 114,
+    "sparse:4": 114,
+    "sparse:6": 117
+   }
+  }
+ ],
+ "verdict": "FAIL"
+}

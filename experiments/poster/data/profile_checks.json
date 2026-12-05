@@ -1,0 +1,182 @@
+{
+ "prof_8b_b32_c1024_q4_k2": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_sparse20_k2": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_q4_sparse20_k2": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_q4_k3": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_sparse20_k3": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_q4_sparse20_k3": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_q4_k4": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_sparse20_k4": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_q4_sparse20_k4": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_q4_k6": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_sparse20_k6": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_q4_sparse20_k6": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_q4_k7": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_sparse20_k7": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b32_c1024_q4_sparse20_k7": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_q4_k2": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_sparse20_k2": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_q4_sparse20_k2": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_q4_k3": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_sparse20_k3": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_q4_sparse20_k3": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_q4_k4": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_sparse20_k4": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_q4_sparse20_k4": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_q4_k6": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_sparse20_k6": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_q4_sparse20_k6": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_q4_k7": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_sparse20_k7": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b16_c4096_q4_sparse20_k7": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_q4_k2": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_sparse20_k2": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_q4_sparse20_k2": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_q4_k3": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_sparse20_k3": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_q4_sparse20_k3": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_q4_k4": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_sparse20_k4": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_q4_sparse20_k4": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_q4_k6": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_sparse20_k6": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_q4_sparse20_k6": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_q4_k7": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_sparse20_k7": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ },
+ "prof_8b_b8_c8192_q4_sparse20_k7": {
+  "fast_path": "PASS",
+  "q_sentinel": "PASS"
+ }
+}
