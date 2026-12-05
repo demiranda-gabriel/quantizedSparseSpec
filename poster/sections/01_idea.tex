@@ -1,0 +1,5 @@
+\begin{alertblock}{Idea}
+  A quantized model has degraded accuracy if run directly (Qwen3-1.7B: 17 of 30 problems solved, against 20 in
+  16-bit). We use it only to \textbf{draft}, with 4-bit weights~[5], sparse attention over 20\% of the
+  context~[2,\,6], or both. The full model checks every token, so the output is unchanged.
+\end{alertblock}

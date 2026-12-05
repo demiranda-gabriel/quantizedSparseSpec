@@ -1,0 +1,134 @@
+% Reader's guide to poster_new.pdf. Compiles with pdflatex (Overleaf default) or tectonic.
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.9cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\setlist{nosep,leftmargin=1.3em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\titleformat{\section}{\normalsize\bfseries}{}{0pt}{}
+\titlespacing*{\section}{0pt}{8pt}{1pt}
+\newcommand{\q}[1]{\textit{#1}}
+
+\begin{document}
+
+{\large\bfseries Reader's guide to \texttt{poster\_new.pdf}}\\[2pt]
+Lossless Acceleration of Long-Form Reasoning with Quantized Sparse Self-Speculative Decoding
+\hfill 2 December 2026
+
+\textbf{The claim.} We make a reasoning model faster without changing what it outputs. A cheaper copy of
+the same model proposes several tokens, and the full model checks them in one pass. The gain is $1.15$ to
+$1.46\times$ depending on load. All results are for Qwen3-8B on one NVIDIA A100 (40~GB) unless stated.
+``Speedup'' means tokens per second divided by those of the unmodified model in the same run.
+
+\section{Idea, Method and Setup (column 1)}
+\begin{itemize}
+\item \textbf{Motivation.} A 4-bit model run directly changes the answers: Qwen3-1.7B solved 17 of 30
+  problems in 4-bit against 20 in 16-bit (our 26 November run). So we use the cheap model only to draft.
+\item \textbf{One round.} \emph{Draft}: the cheap model writes $k$ tokens ($k$ is the draft length).
+  \emph{Verify}: the full model scores all $k$ in one pass. \emph{Keep}: drafts are accepted from the left
+  until the first rejection, then the full model adds one token of its own. In the drawing, $R = 2 + 1 = 3$.
+\item \textbf{Three drafts.} \emph{4-bit weights} (GPTQ, run with the Marlin GPU kernel): a step reads four
+  times less weight memory. \emph{Sparse attention}: each attention head reads only 20\% of the context
+  (the SparseSpec method). \emph{4-bit + sparse}: both. The verifier is always the 16-bit model with full
+  attention, and drafts share its cache.
+\item \textbf{Formula.} One round costs $k$ draft steps, one verification pass and overhead, and yields
+  $E[R]$ tokens:
+  \[ S = \frac{E[R]\; T_\mathrm{base}}{k\, T_\mathrm{fast} + T_\mathrm{verify} + T_\mathrm{overhead}} \]
+  Panels 1, 2 and 3 measure $T_\mathrm{fast}$, $E[R]$ and $S$.
+\item \textbf{Setup.} 30 math problems, two seeds, so 60 answers per run. Sampling uses temperature 0.6,
+  top-$k$ 20 and top-$p$ 0.95. \emph{Batch size} is the number of requests decoded together. The
+  \emph{answer cap} is the length at which an answer is cut. Every number is the mean of two runs.
+\end{itemize}
+
+\section{Panel 1: How cheap is each draft?}
+Time of one full-model step divided by time of one draft step. A 4-bit step is $1.73$--$1.80\times$ faster,
+a sparse step $1.14$--$1.20\times$, both together $2.08$--$2.34\times$. \q{Why is sparse attention the
+smaller saving?} It only removes context reads, and at our batch sizes reading the weights dominates a step.
+
+\section{Panel 2: How often is each draft right?}
+Tokens gained per round, $E[R]$, against draft length; the dotted line is the ceiling $k+1$. At $k=7$ a
+round yields 7.2 (4-bit), 7.1 (sparse) and 6.7 (both) tokens out of 8, so a draft token is accepted about
+90--96\% of the time. \q{The rule under the figure:} draft token $x$ is kept with probability
+$\min(1, p(x)/q(x))$, where $p$ and $q$ are the probabilities the full model and the draft give it. On
+rejection a token is drawn from the positive part of $p - q$. Each emitted token is then distributed
+exactly as if the full model had sampled it.
+
+\section{Panel 3: Speedup against draft length}
+End-to-end speedup at three workloads; the star marks the best setting.
+
+\begin{center}\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Workload & 4-bit weights & sparse alone & 4-bit + sparse\\
+\midrule
+batch 32, answers $\le$ 1{,}024 & 1.15 & 0.83--0.87 & 1.15\\
+batch 16, answers $\le$ 4{,}096 & 1.24 & 0.92--0.94 & 1.34\\
+batch 8, answers $\le$ 8{,}192 & 1.33 & 0.94--0.96 & 1.46\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\q{Why is sparse alone below 1?} Its step is only about $1.15\times$ cheaper, which does not pay for the
+extra verification pass. \q{Why does it help on top of 4-bit?} Once the weights are cheap, context reads
+are a larger share of what is left.
+
+\section{Panel 4: Which draft wins where?}
+Best draft, draft length and speedup for each batch size and answer cap. Blue = 4-bit weights alone,
+green = 4-bit + sparse; darker = longer draft. Grey cells exceed GPU memory (batch $\times$ cap above
+65{,}536 tokens). \q{Message:} sparse attention pays off once batch $\times$ cap reaches about 32{,}768
+tokens, because the time it saves grows with the context held in memory. \q{Caveat:} near that boundary
+the two drafts are within run-to-run noise.
+
+\section{Panel 5: Is adapting the draft worth it?}
+Extra speed over one fixed draft (4-bit weights, $k=6$). Solid bars are practical policies, outlined bars
+are upper limits.
+\begin{itemize}
+\item \textbf{Choose once per workload.} A simple rule (4-bit below 32{,}768 tokens of batch $\times$ cap,
+  4-bit + sparse above) gains 2.6\%; the best draft for every workload gains 3.4\%.
+\item \textbf{Switch while running.} A controller that re-chooses the draft as load changes gained 0.4\%;
+  perfect foresight would gain 1.3\%. Our bar for building one was 5\%. These two numbers are from 28
+  November, on the previous version of our engine.
+\end{itemize}
+
+\section{Panel 6: Is accuracy preserved?}
+Share of the 60 problems solved, full model against each draft.
+
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Workload & full model & 4-bit & sparse & 4-bit + sparse\\
+\midrule
+batch 16, answers $\le$ 4{,}096 & 37\% & 37\% & 34\% & 36\%\\
+batch 8, answers $\le$ 8{,}192 & 63\% & 60\% & 62\% & 60\%\\
+batch 4, answers $\le$ 16{,}384 (30 problems) & 80\% & 83\% & 83\% & 80\%\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\q{If the method is lossless, why are the bars not identical?} Lossless means the same \emph{distribution}
+of outputs, not the same tokens. We sample with randomness, and drafting uses the random numbers in a
+different order, so a drafted run is a different, equally valid sample, like the full model with another
+seed. The grey band is the sampling noise of one run ($\pm 1$ standard error, about 6 points on 60
+problems); every draft lies inside it. Whiskers are the lowest and highest single run. \q{Why is accuracy
+low at short caps?} Answers cut at 4{,}096 tokens often do not finish; at 1{,}024 and 2{,}048 almost none
+do, so those workloads measure speed only.
+
+\section{Takeaways, and questions to expect}
+\begin{itemize}
+\item \q{How do you know it is lossless?} By the acceptance rule, and by checks on every run: repeats of
+  full-attention drafts must produce identical tokens, and for sparse drafts a separate program replays
+  accept/reject decisions. Exactness is checked against our own engine, not an outside implementation.
+\item \q{Why not the $2.13\times$ of the SparseSpec paper?} The paper runs up to 256 requests at once
+  with answers of about 10{,}000 tokens on H100 GPUs and compares against vLLM. One 40~GB A100 holds about
+  65{,}000 tokens in total, so attention is a much smaller share of each step for us.
+\item \q{What about Qwen3-1.7B?} 4-bit alone is slower than the full model ($0.85$--$0.95\times$); 4-bit +
+  sparse gains $1.04$--$1.15\times$. A smaller model is already cheap to run, so drafting saves less.
+\item \q{Limits to state openly:} one GPU, math problems only, 30 problems.
+\end{itemize}
+
+\end{document}

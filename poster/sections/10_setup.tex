@@ -1,0 +1,18 @@
+\begin{block}{Setup}
+  \begin{itemize}
+    \item \textbf{Models:} Qwen3-8B (main results) and Qwen3-1.7B; the full model has 16-bit weights and
+      full attention.
+    \item \textbf{Questions:} 30 math problems (20 MATH-500, 10 AIME 2024/25), two seeds each. Sampling at
+      temperature 0.6, top-$p$ 0.95, top-$k$ 20.
+    \item \textbf{Load:} batches of 4 to 32 requests, kept full; answers cut at 1{,}024 to 16{,}384 tokens;
+      drafts of 2 to 7 tokens.
+    \item \textbf{4-bit draft:} linear layers quantized once with GPTQ~[3] (groups of 128), run by the Marlin
+      GPU kernel~[4].
+    \item \textbf{Sparse draft} (SparseSpec~[2]): each attention head reads 20\% of the context, chosen from
+      the attention scores of the last verification.
+    \item \textbf{Engine:} SparseSpec plus our 4-bit draft path, on one NVIDIA A100 (40~GB).
+    \item \textbf{Metric:} tokens per second relative to the full model in the same run; two runs each.
+    \item \textbf{Limits:} one GPU, math only; exactness is checked against our own engine, not yet
+      against an outside reference.
+  \end{itemize}
+\end{block}
