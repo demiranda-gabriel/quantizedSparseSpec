@@ -1,0 +1,127 @@
+# Reproducing the poster's measurements
+
+This guide assumes [`setup.md`](setup.md) is done. Run every command from the project directory that
+contains `code/`. Define two shortcuts first:
+
+```sh
+export HF_HOME=$PWD/hf_cache HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 TOKENIZERS_PARALLELISM=false \
+       OMP_NUM_THREADS=3 PATH=$PWD/code/envs/sparsespec/.venv/bin:$PATH
+RUN="uv run --project code/envs/hf python code/scripts/run_isolated_jit.py --"
+```
+
+`run_isolated_jit.py` gives each run its own kernel build cache, so that two runs cannot share a
+half-written compiled kernel.
+
+## 1. Prepare the inputs (once per GPU type)
+
+A run is refused unless three kinds of input exist. The paths below are the ones
+`experiments/poster/plan.py` expects.
+
+**4-bit weights** (GPTQ, groups of 128, 256 calibration samples), then a 16-bit reconstruction of them
+that the kernel proof compares against:
+
+```sh
+uv run --project code/envs/quant python code/scripts/quantize.py --model Qwen/Qwen3-8B --setting gptq-w4g128 --out models
+uv run --project code/envs/quant python code/scripts/densify.py  --model Qwen/Qwen3-8B --setting gptq-w4g128
+```
+
+**Proof that the 4-bit kernel computes what the weights say**, layer by layer, for every batch size that
+will be run. The grid uses one proof for batch sizes 8, 16 and 32, and separate ones for 4 and 24:
+
+```sh
+$RUN code/scripts/check_marlin_draft_v4.py --model Qwen/Qwen3-8B --layers all --rows 8,16,32 --out results/P2/marlin_gate_8b_fp32_v4 --max-seconds 2700
+$RUN code/scripts/check_marlin_draft_v4.py --model Qwen/Qwen3-8B --layers all --rows 4       --out results/P4_astra/marlin_8b_b4      --max-seconds 2700
+$RUN code/scripts/check_marlin_draft_v4.py --model Qwen/Qwen3-8B --layers all --rows 24      --out results/P6_astra/marlin_b24        --max-seconds 2700
+```
+
+**Proof that the attention kernels are correct at each draft length** `k` (the verification pass scores
+`k + 1` positions per request, and the kernel is compiled for that layout):
+
+```sh
+for K in 2 3 4 6 7; do
+  $RUN code/scripts/benchmark_native_scaling.py --model Qwen/Qwen3-8B --batches 4 --contexts 2048 --k $K \
+       --unit capacity_kernel_gate --max-seconds 2700 --out results/proofs/native_8b_k$K
+done
+```
+
+Draft length 8 is not available for Qwen3-8B: the upstream score kernel uses a 32-row tile, and `k = 8`
+needs 36 rows. The planner rejects it.
+
+Our own proofs were written by several earlier rounds of work, which is why `plan.py` lists them under
+different folders (`results/P6_astra/...`, `results/P7_perf/...`). Either write yours to the same paths, or
+edit the `GATE` and `MANIFEST8` tables at the top of `plan.py`.
+
+**Workload files.** These fix the 60 requests (30 problems, two seeds) and their order. Copy the committed
+ones into place:
+
+```sh
+mkdir -p results/P2/real_workload_8b results/P2/real_workload_1p7b results/P5_astra/workload
+cp code/experiments/poster/data/workloads/qwen3_8b.json          results/P2/real_workload_8b/workload.json
+cp code/experiments/poster/data/workloads/qwen3_1p7b.json        results/P2/real_workload_1p7b/workload.json
+cp code/experiments/poster/data/workloads/qwen3_8b_cap16384.json results/P5_astra/workload/workload.json
+```
+
+Qwen3-1.7B needs the same three steps with `--model Qwen/Qwen3-1.7B` (draft lengths 4 and 6).
+
+## 2. Plan and check the grid (no GPU)
+
+```sh
+python3 code/experiments/poster/plan.py      # writes results/poster_grid/jobs.json
+python3 code/experiments/poster/dryrun.py    # validates proofs, memory plan and arguments of every run
+```
+
+The plan has 304 timing runs and 45 instrumented runs. Ten of the timing runs (Qwen3-1.7B at batch 16 with
+answers up to 16,384 tokens) do not fit in memory and end as "not measured"; 294 are measured.
+
+## 3. Run
+
+```sh
+bash code/experiments/poster/run_all.sh 8b_b8_c8192    # the headline workload, both repeats: about 2 hours
+bash code/experiments/poster/run_all.sh                # everything: about 100 GPU-hours
+```
+
+Each job is one invocation of `scripts/benchmark_real_8b.py` and takes at most 47 minutes. Finished jobs
+are skipped, so the command can be restarted. For sparse drafts the job then runs a validation of that run
+(section 5). With HyperQueue, `submit_hyperqueue.py` submits the same jobs in parallel.
+
+One run directory holds `plan.json` (frozen configuration and source hashes), `DONE`, and a folder
+`b<batch>_<setting>/` with `result.json` (tokens per second, tokens per round), `records.jsonl` (every
+answer with its grade), `rounds.jsonl` and `iterations.jsonl` (per-iteration timings).
+
+A run directory is tied to the exact command and source files that created it. After changing code or
+flags, use a new output directory; the engine refuses to resume into an old one.
+
+## 4. Build the table and the figures
+
+```sh
+python code/experiments/poster/build_table.py     # results/poster_grid/grid.csv
+python3 code/experiments/poster/accuracy.py results/poster_grid/grid.csv
+```
+
+To plot your own table: `python code/poster/make_figures.py results/poster_grid/grid.csv --out /tmp/figures`.
+
+## 5. What is validated on every run
+
+- **Full model and 4-bit draft with full attention.** The two repeats of a run must produce identical
+  tokens for every request. Table column `validation` reads `repeat pair token-equal: PASS`.
+- **Drafts with sparse attention.** `scripts/trace_sparse_replay.py` reruns 16 rounds with full recording,
+  a CPU program replays every accept and reject decision from the recorded probabilities, and four stored
+  verification states are recomputed with ordinary decoding and compared bit for bit.
+- **Instrumented runs.** The sort-free sampler is compared against the sorted reference on every row.
+
+All 294 measured runs of the committed table passed. [`correctness.md`](correctness.md) explains what
+these checks do and do not establish.
+
+## Settings of a run
+
+| Poster name | `--arms` value | Draft |
+|---|---|---|
+| full model | `bf16_full` | none (plain decoding) |
+| 4-bit weights | `w4_full` | 4-bit weights, full attention |
+| sparse attention | `bf16_sparse` | 16-bit weights, attention over 20% of the context (`--budget-ratio .2`) |
+| 4-bit + sparse | `w4_sparse` | both |
+
+Other flags used for every run: `--timing-only` (no per-token probability recording),
+`--refill-chunk-per-event` (new requests are loaded the same way for every setting), and the three loop
+optimizations `--stage-rows --parallel-cdf --fold-stall`. Sampling is fixed by the workload file:
+temperature 0.6, top-k 20, top-p 0.95.

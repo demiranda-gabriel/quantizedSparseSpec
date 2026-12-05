@@ -7,7 +7,7 @@ tried, including the negative results that the poster reports.
 | Folder | Contents |
 |---|---|
 | `qspec_archive/` | 31 library modules: Hugging Face emulations of the drafts, the on-the-fly adaptive controller, reference-test diagnostics, path-conditioned variants, cost models. |
-| `scripts/` | 82 entry points for those experiments, plus the launchers of two earlier measurement rounds (`p6_campaign/`, `p7_campaign/`). |
+| `scripts/` | 80 entry points for those experiments, plus the launchers of two earlier measurement rounds (`p6_campaign/`, `p7_campaign/`). |
 | `tests/` | CPU tests for the archived modules. |
 | `docs/` | Design notes for the archived experiments. |
 | `reports/` | Earlier internal reports. Their numbers are superseded by the poster. |
