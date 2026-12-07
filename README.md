@@ -159,6 +159,7 @@ run, and what was not established.
 | `scripts/` | Entry points: data preparation, quantization, engine build, kernel proofs, the benchmark and its validation. |
 | `experiments/poster/` | The grid behind the poster: plan, runners, table builder, committed data, `verify.py`. |
 | `poster/` | Poster source, figures and figure script. |
+| `demo/` | Live demo: the full model and the accelerated one answer the same prompt side by side in a terminal. See [`demo/README.md`](demo/README.md). |
 | `tests/` | CPU tests for `qspec/` and `scripts/`. |
 | `docs/` | Method, correctness, setup and reproduction guides; `docs/notes/` holds engineering notes written during development. |
 | `envs/` | Four pinned Python environments (uv projects with lock files). |
