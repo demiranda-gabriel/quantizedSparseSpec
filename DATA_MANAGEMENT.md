@@ -9,6 +9,7 @@ Every top-level entry of this repository is in exactly one of three categories.
 | `qspec/`, `scripts/`, `tests/` | Library, entry points, CPU tests. |
 | `experiments/poster/` | The measurement grid behind the poster: plan, runners, table builder, verification script, and the committed data (results table, accuracy, workloads). |
 | `poster/` | Poster source, figures, figure script, fonts and theme. |
+| `report/` | Final report: PDF, LaTeX source and bibliography, figure script, figures and `report_values.json`. |
 | `docs/` | Method, correctness, setup and reproduction guides; engineering notes. |
 | `envs/` | uv projects and lock files for the four environments. |
 | `third_party_patches/` | Patches describing our changes to SparseSpec. |

@@ -8,7 +8,7 @@ token is still sampled from the full model's probabilities**, as computed in the
 cheaper copy of the same model drafts several tokens, and the full model checks all of them in one pass. The cheaper copy uses 4-bit weights, sparse attention, or both. No second model is trained or
 loaded.
 
-**Poster:** [`poster/poster.pdf`](poster/poster.pdf). A two-page reader's guide is in
+**Final report:** [`report/final_report.pdf`](report/final_report.pdf). **Poster:** [`poster/poster.pdf`](poster/poster.pdf). A two-page reader's guide is in
 [`poster/guide.tex`](poster/guide.tex).
 
 ![Best draft and speedup for each batch size and answer length](poster/figures/fig_regime_map.png)
@@ -118,6 +118,31 @@ argument. See [`docs/reproduce.md`](docs/reproduce.md).
 `grid.csv` has one row per run. [`experiments/poster/build_table.py`](experiments/poster/build_table.py)
 builds it from the run directories, and its docstring defines every column.
 
+## Final report
+
+The final report (NeurIPS format) is [`report/final_report.pdf`](report/final_report.pdf); its LaTeX source is beside it. Its figures and
+every number quoted in its text are rebuilt from the same committed results table as the poster, by one
+script with no GPU:
+
+```sh
+uv run --no-project --with matplotlib --with numpy python report/make_figures.py
+```
+
+It writes `report/figures/fig_*.pdf` and `report/figures/report_values.json`. The script does its own
+aggregation and does not import the poster's figure code.
+
+| Report figure or table | What it shows | Function in [`report/make_figures.py`](report/make_figures.py) | Data in `experiments/poster/data/` |
+|---|---|---|---|
+| Figure 2 | Speedup of one draft step; tokens committed per round | `fig_cost_accept` | `grid.csv`: `t_base_step_ms`, `t_draft_step_ms`, `tokens_per_round` |
+| Figure 3, Table 2 | Speedup against draft length at three workloads | `fig_speedup_vs_k` | `grid.csv`: `ratio_all` |
+| Figure 4 | Best draft per workload; gain from adding sparse attention against batch size × answer cap | `fig_regimes` | `grid.csv`: `ratio_all` |
+| Figure 5 | Outcome of the answers at each answer cap, at the largest batch measured for that cap; accuracy with a draft minus the full model's | `fig_accuracy` | `accuracy.json` |
+| Table 3 and the numbers in the text | Time budget of a round, choosing the draft, Qwen3-1.7B, baseline step times | `numbers` | `grid.csv`, `switching_gate.json` |
+
+Figure 5 replaces panel 6 of the poster. It shows why accuracy is low in the large-batch workloads: on a
+40 GB GPU a large batch only fits with a short answer cap, and at short caps most answers are cut off
+before they finish.
+
 ## How it works
 
 One round has three steps.
@@ -159,6 +184,7 @@ run, and what was not established.
 | `scripts/` | Entry points: data preparation, quantization, engine build, kernel proofs, the benchmark and its validation. |
 | `experiments/poster/` | The grid behind the poster: plan, runners, table builder, committed data, `verify.py`. |
 | `poster/` | Poster source, figures and figure script. |
+| `report/` | Final report: PDF, LaTeX source, figure script, figures and the numbers quoted in the text. |
 | `tests/` | CPU tests for `qspec/` and `scripts/`. |
 | `docs/` | Method, correctness, setup and reproduction guides; `docs/notes/` holds engineering notes written during development. |
 | `envs/` | Four pinned Python environments (uv projects with lock files). |
