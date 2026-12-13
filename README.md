@@ -52,6 +52,31 @@ What the measurements show:
    size × answer length of 65,536 tokens. This is not a sharp line: batch 32 with answers up to 2,048
    tokens has the same product and did not fit, because prompts and reserved slots also take cache space.
 
+## Recreate or modify the plots
+
+Every figure of the report and of the poster is drawn by a script in this repository from data committed in
+this repository. No GPU and no installation are needed beyond [uv](https://docs.astral.sh/uv/) (or any
+Python with `matplotlib` and `numpy`). From the repository root:
+
+```sh
+uv run --no-project --with matplotlib --with numpy python report/make_figures.py   # report figures
+uv run --no-project --with matplotlib --with numpy python poster/make_figures.py   # poster figures
+```
+
+| What | Where |
+|---|---|
+| Data: one row per measured run (294 runs), with throughput, step times and tokens per round | [`experiments/poster/data/grid.csv`](experiments/poster/data/grid.csv); columns are defined in the docstring of [`experiments/poster/build_table.py`](experiments/poster/build_table.py) |
+| Data: graded answers per run | [`experiments/poster/data/accuracy.json`](experiments/poster/data/accuracy.json) |
+| Data: switching the draft while a workload runs | [`experiments/poster/data/switching_gate.json`](experiments/poster/data/switching_gate.json) |
+| Report figures: one function per figure (`fig_cost_accept`, `fig_speedup_vs_k`, `fig_regimes`, `fig_accuracy`) | [`report/make_figures.py`](report/make_figures.py), output in `report/figures/` |
+| Poster figures: one function per panel | [`poster/make_figures.py`](poster/make_figures.py), output in `poster/figures/` |
+| Report source | [`report/final_report.tex`](report/final_report.tex), with `references.bib` and `neurips_2026.sty`; compile in `report/` with `tectonic final_report.tex` or pdfLaTeX |
+
+To change a plot, edit its function and rerun the script; colours, labels and sizes are set at the top of
+each script and inside each function. Each script also writes the numbers it plotted
+(`report/figures/report_values.json`, `poster/figures/*_values.json`), so a change in the data handling
+shows up as a diff of those files. The tables further down map each figure to its function and data columns.
+
 ## Verify the results
 
 There are three levels, from five minutes on a laptop to the full measurement.
@@ -138,10 +163,10 @@ aggregation and does not import the poster's figure code.
 | Report figure or table | What it shows | Function in [`report/make_figures.py`](report/make_figures.py) | Data in `experiments/poster/data/` |
 |---|---|---|---|
 | Figure 2 | Speedup of one draft step; tokens committed per round | `fig_cost_accept` | `grid.csv`: `t_base_step_ms`, `t_draft_step_ms`, `tokens_per_round` |
-| Figure 3, Table 2 | Speedup against draft length at three workloads | `fig_speedup_vs_k` | `grid.csv`: `ratio_all` |
+| Figure 3 | Speedup against draft length at three workloads | `fig_speedup_vs_k` | `grid.csv`: `ratio_all` |
 | Figure 4 | Best draft per workload; gain from adding sparse attention against batch size × answer cap | `fig_regimes` | `grid.csv`: `ratio_all` |
 | Figure 5 | Outcome of the answers at each answer cap, at the largest batch measured for that cap; accuracy with a draft minus the full model's | `fig_accuracy` | `accuracy.json` |
-| Table 3 and the numbers in the text | Time budget of a round, choosing the draft, Qwen3-1.7B, baseline step times | `numbers` | `grid.csv`, `switching_gate.json` |
+| Table 1 and the numbers in the text | Round time decomposition, draft selection, Qwen3-1.7B, baseline step times | `numbers` | `grid.csv`, `switching_gate.json` |
 
 Figure 5 replaces panel 6 of the poster. It shows why accuracy is low in the large-batch workloads: on a
 40 GB GPU a large batch only fits with a short answer cap, and at short caps most answers are cut off
