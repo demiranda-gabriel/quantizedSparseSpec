@@ -31,7 +31,7 @@ DATA = os.path.abspath(os.path.join(HERE, "..", "experiments", "poster", "data")
 OUT = os.path.join(HERE, "figures")
 MODEL = "Qwen3-8B"
 TECH = ("q4", "sparse20", "q4_sparse20")
-NAME = {"base": "full model", "q4": "4-bit weights", "sparse20": "sparse attention", "q4_sparse20": "4-bit + sparse"}
+NAME = {"base": "target", "q4": "4-bit weights", "sparse20": "sparse attention", "q4_sparse20": "4-bit + sparse"}
 COL = {"base": "#7f7f7f", "q4": "#3B528B", "sparse20": "#21918C", "q4_sparse20": "#35B779"}
 MRK = {"base": "D", "q4": "s", "sparse20": "^", "q4_sparse20": "o"}
 PANELS = ((32, 1024), (16, 4096), (8, 8192))   # the three instrumented workloads
@@ -119,12 +119,12 @@ def fig_cost_accept(rows):
         for xx, y in zip(x, ys):
             a1.text(xx, y + 0.04, "%.2f" % y, ha="center", va="bottom", fontsize=FS - 1.5)
     a1.axhline(1, color="k", lw=0.7, ls=(0, (4, 2)))
-    a1.set_xticks(range(len(PANELS)), ["batch %d\ncap %s" % (b, cap_label(c)) for b, c in PANELS])
+    a1.set_xticks(range(len(PANELS)), ["$B=%d$\n$L=$%s" % (b, cap_label(c)) for b, c in PANELS])
     a1.tick_params(axis="x", length=0)
     a1.grid(axis="x", visible=False)
     a1.set_ylim(0, 2.75)
     a1.set_ylabel(r"$T_\mathrm{base}\,/\,T_\mathrm{draft}$")
-    a1.set_title("(a) Speedup of one draft step", loc="left")
+    a1.set_title("(a) Draft step speedup", loc="left")
     VALUES["draft_cost"] = vals
 
     vals = {}
@@ -144,7 +144,7 @@ def fig_cost_accept(rows):
     a2.set_xticks([2, 3, 4, 6, 7])
     a2.set_xlabel(r"draft length $k$")
     a2.set_ylabel(r"tokens per round $\mathbb{E}[R]$")
-    a2.set_title("(b) Tokens committed per round", loc="left")
+    a2.set_title("(b) Tokens per round", loc="left")
     h, l = a2.get_legend_handles_labels()
     a2.legend(h, l, loc="upper left", handlelength=1.6, borderaxespad=0.1, labelspacing=0.25)
     VALUES["tokens_per_round"] = vals
@@ -173,8 +173,8 @@ def fig_speedup_vs_k(rows):
         ax.axhline(1, color="k", lw=0.7, ls=(0, (4, 2)))
         ax.set_xticks([2, 3, 4, 6, 7])
         ax.set_xlabel(r"draft length $k$")
-        ax.set_title("batch %d, cap %s" % (cell[0], cap_label(cell[1])))
-    axes[0].set_ylabel("speedup over full model")
+        ax.set_title("$B=%d$, $L=$%s" % (cell[0], cap_label(cell[1])))
+    axes[0].set_ylabel("speedup over target")
     axes[0].set_ylim(0.78, 1.56)
     h, l = axes[0].get_legend_handles_labels()
     fig.legend(h, l, loc="outside lower center", ncol=3, handlelength=1.8, columnspacing=1.6)
@@ -210,9 +210,9 @@ def fig_regimes(rows):
     a1.grid(False)
     for sp in a1.spines.values():
         sp.set_visible(False)
-    a1.set_xlabel("answer cap (tokens)")
-    a1.set_ylabel("batch size")
-    a1.set_title("(a) Best draft per workload", loc="left")
+    a1.set_xlabel("answer length limit $L$ (tokens)")
+    a1.set_ylabel("batch size $B$")
+    a1.set_title("(a) Best draft and speedup", loc="left")
     a1.legend(handles=[Patch(fc=light["q4"], label="4-bit weights"), Patch(fc=light["q4_sparse20"], label="4-bit + sparse"),
                        Patch(fc="#efefef", ec="#cfcfcf", hatch="////", label="does not fit in 40 GB")],
               loc="upper center", bbox_to_anchor=(0.5, -0.27), ncol=3, handlelength=1.2, columnspacing=1.0, handletextpad=0.4)
@@ -233,10 +233,10 @@ def fig_regimes(rows):
     a2.set_xticks([4096, 8192, 16384, 32768, 65536, 131072], ["4k", "8k", "16k", "32k", "64k", "128k"])
     a2.set_xlim(3000, FIT_LIMIT * 3.2)
     a2.set_ylim(-10, 12)
-    a2.set_xlabel(r"batch size $\times$ answer cap (tokens)")
-    a2.set_ylabel("gain from adding sparse\nattention to 4-bit (%)")
-    a2.set_title("(b) What sparse attention adds", loc="left")
-    a2.legend(handles=[plt.Line2D([], [], ls="none", label="batch:")] +
+    a2.set_xlabel(r"$B \times L$ (tokens)")
+    a2.set_ylabel("4-bit + sparse over\n4-bit weights (%)")
+    a2.set_title("(b) Gain from sparse attention", loc="left")
+    a2.legend(handles=[plt.Line2D([], [], ls="none", label="$B$:")] +
               [plt.Line2D([], [], marker=mk[b], ls="none", color="w", mec="k", mew=0.5, ms=4.5, label=str(b)) for b in BATCHES],
               loc="upper center", bbox_to_anchor=(0.45, -0.27), ncol=6, handletextpad=0.0, columnspacing=0.5, handlelength=1.0)
     VALUES["sparse_gain"] = vals
@@ -264,7 +264,7 @@ def fig_accuracy():
         p_wrong = 100.0 - p_ok - p_cut
         a1.bar(j, p_ok, 0.62, color="#4d4d4d", label="correct" if j == 0 else None)
         a1.bar(j, p_wrong, 0.62, bottom=p_ok, color="#b5b5b5", label="finished, wrong" if j == 0 else None)
-        a1.bar(j, p_cut, 0.62, bottom=p_ok + p_wrong, color="w", ec="#8a8a8a", lw=0.6, hatch="////", label="cut off at the cap" if j == 0 else None)
+        a1.bar(j, p_cut, 0.62, bottom=p_ok + p_wrong, color="w", ec="#8a8a8a", lw=0.6, hatch="////", label="truncated" if j == 0 else None)
         a1.text(j, 103, str(bmax), ha="center", va="bottom", fontsize=FS - 0.5)
         vals["cap%d|base" % c] = {"n": n, "correct_pct": round(p_ok, 1), "wrong_pct": round(p_wrong, 1), "cut_off_pct": round(p_cut, 1),
                                   "runs": runs, "batch": bmax}
@@ -276,17 +276,17 @@ def fig_accuracy():
             a1.plot([j + (i - 1) * 0.17], [100.0 * ok / n], marker=MRK[s], color=COL[s], mec="w", mew=0.5, ms=4.6, ls="none",
                     label=NAME[s] if j == len(CAPS) - 1 else None, zorder=5)
             vals["cap%d|%s" % (c, s)] = {"n": n, "correct_pct": round(100.0 * ok / n, 1), "cut_off_pct": round(100.0 * cut / n, 1), "runs": runs}
-    a1.text(-0.62, 103, "largest batch\nmeasured:", ha="right", va="bottom", fontsize=FS - 1.5, color="#333333")
+    a1.text(-0.62, 103, "largest $B$\nmeasured:", ha="right", va="bottom", fontsize=FS - 1.5, color="#333333")
     a1.set_xticks(range(len(CAPS)), [cap_label(c) for c in CAPS])
     a1.tick_params(axis="x", length=0)
     a1.grid(axis="x", visible=False)
     a1.set_xlim(-0.55, len(CAPS) - 0.45)
     a1.set_ylim(0, 100)
-    a1.set_xlabel("answer cap (tokens)")
+    a1.set_xlabel("answer length limit $L$ (tokens)")
     a1.set_ylabel("answers (%)")
-    a1.set_title("(a) Outcome of the answers", loc="left", pad=19)
+    a1.set_title("(a) Answer outcomes", loc="left", pad=19)
     h, l = a1.get_legend_handles_labels()
-    order = [l.index(x) for x in ("correct", "finished, wrong", "cut off at the cap", NAME["q4"], NAME["sparse20"], NAME["q4_sparse20"])]
+    order = [l.index(x) for x in ("correct", "finished, wrong", "truncated", NAME["q4"], NAME["sparse20"], NAME["q4_sparse20"])]
     a1.legend([h[i] for i in order], [l[i] for i in order], loc="upper center", bbox_to_anchor=(0.45, -0.25), ncol=2,
               handlelength=1.3, columnspacing=1.0, handletextpad=0.4, labelspacing=0.25)
     VALUES["accuracy_by_cap"] = vals
@@ -313,13 +313,13 @@ def fig_accuracy():
                                               "min_run": round(min(v), 1), "max_run": round(max(v), 1), "runs": len(v)}
     a2.axhline(0, color="k", lw=0.7, ls=(0, (4, 2)))
     a2.set_xticks(range(len(cells)), ["%d\n%s" % (b, cap_label(c).replace(",096", "k").replace(",192", "k").replace("16,384", "16k")) for b, c in cells])
-    a2.text(-0.75, -0.022, "batch\ncap", transform=a2.get_xaxis_transform(), ha="right", va="top", fontsize=FS - 0.5, linespacing=1.25)
+    a2.text(-0.75, -0.022, "$B$\n$L$", transform=a2.get_xaxis_transform(), ha="right", va="top", fontsize=FS - 0.5, linespacing=1.25)
     a2.tick_params(axis="x", length=0)
     a2.grid(axis="x", visible=False)
     a2.set_xlim(-0.6, len(cells) - 0.4)
     a2.set_ylim(-16, 16)
-    a2.set_ylabel("draft $-$ full model\n(percentage points)")
-    a2.set_title("(b) Accuracy change with a draft", loc="left", pad=19)
+    a2.set_ylabel("draft $-$ target\n(percentage points)")
+    a2.set_title("(b) Accuracy difference", loc="left", pad=19)
     VALUES["accuracy_diff"] = vals
     save(fig, "fig_accuracy")
 
