@@ -11,6 +11,10 @@ loaded.
 **Final report:** [`report/final_report.pdf`](report/final_report.pdf). **Poster:** [`poster/poster.pdf`](poster/poster.pdf). A two-page reader's guide is in
 [`poster/guide.tex`](poster/guide.tex).
 
+![Live demo: the unmodified model and the 4-bit + sparse draft answer the same prompt side by side](demo/demo.gif)
+
+*Live demo (Qwen3-8B, one NVIDIA A100 40 GB per side, batch of 8 requests). Left: the unmodified model. Right: the 4-bit + sparse draft with 7 drafted tokens per round, verified by the unmodified model. The yellow line reports the running speedup, about 1.3× in this recording. Full-resolution video: [`demo/demo.mp4`](demo/demo.mp4). The demo code is on the [`demo` branch](https://github.com/demiranda-gabriel/quantizedSparseSpec/tree/demo/demo).*
+
 ![Best draft and speedup for each batch size and answer length](poster/figures/fig_regime_map.png)
 
 *Speedup over the unmodified model (Qwen3-8B, one NVIDIA A100 40 GB), for each batch size and maximum

@@ -1,5 +1,9 @@
 # Live demo
 
+![Recording of the live demo](demo.gif)
+
+*A 33-second recording; full resolution in [`demo.mp4`](demo.mp4).*
+
 Two engines answer the same prompt side by side in a terminal: the unmodified Qwen3-8B on one GPU, and the
 4-bit + sparse self-speculative version (draft length 7) on another. Both use the engine, proofs and settings
 of the poster's headline run; only the prompts differ. You can chat with the model or run benchmark math
