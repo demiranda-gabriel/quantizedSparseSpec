@@ -1,7 +1,6 @@
 \documentclass{article}
-% Final report, 6.5940 TinyML and Efficient Deep Learning Computing, Fall 2026, Group 5.
-% Compile with pdfLaTeX (Overleaf: Menu / Settings -> Compiler: pdfLaTeX, Main document: final_report.tex)
-% or locally with: tectonic final_report.tex
+% COMPLETE VERSION of the final report (13 Dec), built on the draft in final_report.tex, which is left untouched.
+% Compile with pdfLaTeX or XeLaTeX: set final_report_complete.tex as the main document. Local: tectonic final_report_complete.tex
 % Figures in figures/report/ are built by report/make_figures.py of the code repository from the committed
 % results table; report_values.json there holds every number quoted in the text.
 \usepackage[preprint,nonatbib]{neurips_2026}
@@ -537,10 +536,9 @@ least 4{,}096 tokens. The low accuracy in the large-batch workloads is dominated
 by the total number of tokens the GPU can hold, with no clear effect of the batch size or of drafting at
 our sample size.
 
-A GPU with more memory would relax all three at once: longer answers at large batch sizes, more cache
-traffic for sparse attention to remove, and accuracy measured on complete answers at every batch size. Our
-results are therefore best read as the small-memory end of the regime map, where quantizing the draft is
-what makes self-speculation pay.
+A GPU with more memory would permit longer caps at larger batch sizes, and so allow testing whether
+truncation recedes and sparse attention becomes more beneficial there. Our results are best read as the
+small-memory end of the regime map, where quantizing the draft is what makes self-speculation pay.
 
 \section{Limitations}
 \label{sec:limitations}
@@ -576,11 +574,14 @@ draft's advantage keeps growing with batch size and context, as its trend up to 
 
 \section*{Code, data and demo}
 
-The code and data behind this report are public at \repo: the library and our patches to the SparseSpec
+The code and data behind this report are public at \repo{} (branch \texttt{master},
+\url{https://github.com/demiranda-gabriel/quantizedSparseSpec/tree/master}, holds the report's own
+scripts in \texttt{report/}): the library and our patches to the SparseSpec
 engine, the committed results table with one row per run, and the scripts that produce each figure. Our code
 is under the MIT licence; third-party components keep their own terms (\texttt{THIRD\_PARTY.md}).
 \begin{itemize}
-  \item \textbf{Documentation.} The README maps every figure of the poster and of this report to its script
+  \item \textbf{Documentation.} The README of branch \texttt{master} maps every figure of the poster and of
+    this report to its script
     and data columns; \texttt{docs/} holds the method, correctness, setup and reproduction guides.
   \item \textbf{Push-button scripts.} Without a GPU, from the repository root:
     \texttt{python3 experiments/poster/verify.py} recomputes the headline speed and accuracy numbers from the
