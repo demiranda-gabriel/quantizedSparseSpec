@@ -49,7 +49,7 @@ combinations of batch size and answer length. The combined draft attains $1.46\t
 target at batch size 8, $1.34\times$ at 16 and $1.15\times$ at 32, with no detectable change in accuracy.
 Sparse attention alone is slower than the target; added to 4-bit weights it improves throughput by up to
 9\% once the product of batch size and answer length exceeds about 32{,}000 tokens. GPU memory limits this
-product to about 65{,}000 tokens, which bounds the contribution of sparse attention and restricts large
+product to about 65{,}000 tokens, which limits the workloads in which sparse attention contributes and restricts large
 batches to answer lengths at which most answers are truncated.
 \end{abstract}
 
@@ -67,7 +67,7 @@ additional tokens can offset the speedup per token~\cite{lian2026quantization}.
 Speculative decoding~\cite{leviathan2023fast,chen2023accelerating} separates the two effects. A draft model
 proposes several tokens, and the target model verifies them in a single forward pass with an acceptance rule
 under which the output follows the target distribution. An inaccurate draft lowers the number of accepted
-tokens but does not alter the output. In self-speculative decoding the draft is derived from the target, so
+tokens but not the distribution from which the output is sampled. In self-speculative decoding the draft is derived from the target, so
 no second model is trained.
 
 A decoding step reads the model weights and the key--value (KV) cache from GPU memory. The weights are shared
@@ -76,13 +76,13 @@ quantization reduces the first cost and sparse attention~\cite{zhao2025sparsespe
 self-speculative methods use one or the other (Section~\ref{sec:related}).
 
 In this work we combine them. We add a 4-bit weight path to the SparseSpec engine, used only by the draft,
-and compare drafts with 4-bit weights, with sparse attention, and with both, on Qwen3-8B and Qwen3-1.7B on a
-single NVIDIA A100 with 40\,GB of memory. On Qwen3-8B the 4-bit draft is faster than the target in all 15
+and compare drafts with 4-bit weights, with sparse attention, and with both on Qwen3-8B, and the two
+quantized drafts on Qwen3-1.7B, on a single NVIDIA A100 with 40\,GB of memory. On Qwen3-8B the 4-bit draft is faster than the target in all 15
 workloads. Sparse attention alone is slower than the target in all nine workloads in which it was measured,
 but it improves the 4-bit draft by up to 9\% when the product of batch size and answer length reaches about
-32{,}000 tokens. The best draft attains $1.46\times$ the throughput of the target. We further show that the
-memory of the GPU limits this product to about 65{,}000 tokens, and that this limit determines both the
-benefit of sparse attention and the answer lengths, and hence the accuracy, attainable at large batch sizes.
+32{,}000 tokens. The best draft attains $1.46\times$ the throughput of the target. The memory of the GPU limits
+this product to about 65{,}000 tokens. Within this limit the benefit of sparse attention remains small, and
+large batches can be run only with answer lengths at which most answers are truncated.
 Code and data are available at \repo.
 
 \section{Related Work}
@@ -174,9 +174,9 @@ attention by default; to evaluate 4-bit weights alone we added a draft mode with
 \subsection{Drafting Round}
 \label{sec:round}
 
-A round consists of $k$ draft steps, one verification pass, and a bookkeeping step that applies the
-acceptance rule, removes the rejected positions from the cache and, for sparse drafts, selects the cache
-entries of the next round (Figure~\ref{fig:method}). The KV entries written by the draft are temporary. After
+A round consists of $k$ draft steps, one verification pass, and the remaining work of the round: applying
+the acceptance rule, removing the rejected positions from the cache and, for sparse drafts, selecting the
+cache entries of the next round (Figure~\ref{fig:method}). The KV entries written by the draft are temporary. After
 verification, the committed history consists of entries computed by the target, so the quantization error of
 the draft does not accumulate along the sequence.
 
@@ -185,22 +185,22 @@ the draft does not accumulate along the sequence.
 
 Let $R$ be the number of tokens a sequence commits in a round, $1 \le R \le k+1$, and let $\Tbase$,
 $\Tdraft$, $\Tverify$ and $\Tother$ be the times of a decoding step of the target, a draft step, the
-verification pass and the bookkeeping. The speedup of decoding is
+verification pass and the remaining work of a round. The speedup of decoding is
 \begin{equation}
   S = \frac{\mathbb{E}[R]\, \Tbase}{k\, \Tdraft + \Tverify + \Tother} .
   \label{eq:speedup}
 \end{equation}
 If each drafted token is accepted independently with probability $\alpha$, then
 $\mathbb{E}[R] = (1-\alpha^{k+1})/(1-\alpha)$. A coarser draft lowers $\Tdraft$ and $\alpha$ together, and a
-longer draft raises both $\mathbb{E}[R]$ and the cost of a round. The terms $\Tverify$ and $\Tother$ do not
-depend on the draft and bound the attainable speedup.
+longer draft raises both $\mathbb{E}[R]$ and the cost of a round. The terms $\Tverify$ and $\Tother$ are not
+reduced by a cheaper draft and bound the attainable speedup.
 
 \section{Experimental Setup}
 \label{sec:setup}
 
 \paragraph{Models and hardware.}
 We evaluate Qwen3-8B and Qwen3-1.7B~\cite{yang2025qwen3} on one NVIDIA A100 with 40\,GB of memory. All runs
-use the SparseSpec engine with our modifications at a single code revision.
+of the grid use the SparseSpec engine with our modifications at a single code revision.
 
 \paragraph{Workload.}
 The problem set consists of 20 problems from MATH-500 and 10 from AIME 2024 and 2025. Answers are sampled at
@@ -227,10 +227,11 @@ answers that are correct.
 
 \paragraph{Validation.}
 The two repeats of the target and of the 4-bit draft with full attention are required to produce identical
-tokens. For drafts with sparse attention, the acceptance decisions of 16 rounds are replayed on the CPU from
-recorded probabilities, and four stored verification states are recomputed with plain decoding. All 294 runs
-pass. In separate audits the verification probabilities were bit-identical to those of plain decoding in a
-call of the same shape in 84{,}608 of 84{,}608 rows.
+tokens. For drafts with sparse attention, a companion run of each configuration records the probabilities of
+16 rounds, whose acceptance decisions are replayed on the CPU, and four verification states, which are
+recomputed with plain decoding; the timed runs record nothing per token. All 294 runs pass. In separate
+audits the verification probabilities were bit-identical to those of plain decoding in a call of the same
+shape in 84{,}608 of 84{,}608 rows.
 
 \section{Results}
 \label{sec:results}
@@ -245,18 +246,17 @@ Unless stated otherwise, results are for Qwen3-8B.
   \includegraphics[width=\linewidth]{fig_cost_accept.pdf}
   \caption{(a) Ratio of the step time of the target to the step time of each draft at the three instrumented
   workloads. (b) Tokens committed per sequence and round as a function of the draft length $k$, averaged over
-  the workloads in which all three drafts were measured. The dotted line is the maximum, $k+1$.}
+  nine workloads for $k \in \{4,6\}$ and over the three instrumented workloads otherwise. The dotted line is
+  the maximum, $k+1$.}
   \label{fig:cost-accept}
 \end{figure}
 
 Figure~\ref{fig:cost-accept}a shows the ratio $\Tbase/\Tdraft$. A draft step is $1.73$--$1.80\times$ faster
 than a step of the target with 4-bit weights, $1.14$--$1.20\times$ with sparse attention, and
-$2.08$--$2.34\times$ with both. The two reductions are nearly multiplicative, as expected if they act on
-different parts of the step, and quantization accounts for most of the saving.
+$2.08$--$2.34\times$ with both. The combined ratio is close to the product of the two, and quantization accounts for most of the saving.
 
 Figure~\ref{fig:cost-accept}b shows $\mathbb{E}[R]$. At $k=7$ a round commits 7.2 tokens with 4-bit weights,
-7.1 with sparse attention and 6.7 with both, of a maximum of 8. In the best configuration of
-Section~\ref{sec:res-throughput}, 84\% of the tokens drafted by the combined draft are accepted, compared
+7.1 with sparse attention and 6.7 with both, of a maximum of 8. At $B=8$, $L=8{,}192$ and $k=7$, 84\% of the tokens drafted by the combined draft are accepted, compared
 with 89\% for each approximation alone.
 
 \subsection{Throughput}
@@ -284,14 +284,14 @@ with 89\% for each approximation alone.
 Figure~\ref{fig:speedup-k} shows the speedup as a function of $k$. The 4-bit draft is faster than the target
 at every draft length, with a maximum of $1.15\times$ at $B=32$, $1.24\times$ at $B=16$ and $1.33\times$ at
 $B=8$. The draft with sparse attention alone is slower than the target at every draft length
-($0.83$--$0.96\times$). The combined draft equals the 4-bit draft at $B=32$ and exceeds it at $B=16$
+($0.83$--$0.96\times$). The combined draft nearly matches the 4-bit draft at $B=32$ and exceeds it at $B=16$
 ($1.34\times$) and $B=8$ ($1.46\times$, with repeats of $1.455\times$ and $1.457\times$). In these workloads
 the best draft length is 6 or 7, the largest values measured.
 
 Figure~\ref{fig:regimes}a reports the best configuration of all 15 workloads. The speedup is
-$1.39$--$1.46\times$ for $B \le 8$ and decreases with the batch size to $1.15\times$ at $B=32$. The best
-draft is determined by $B \times L$, the number of tokens the batch can hold. The 4-bit draft is best in the
-seven workloads with $B \times L < 32{,}768$ and the combined draft in the four with
+$1.39$--$1.46\times$ for $B \le 8$ and decreases with the batch size to $1.15\times$ at $B=32$. In this
+grid the best draft follows $B \times L$, the number of answer tokens the batch may hold. The 4-bit draft is
+best in the seven workloads with $B \times L < 32{,}768$ and the combined draft in the four with
 $B \times L > 32{,}768$. At $B \times L = 32{,}768$ the combined draft is faster in both repeats in three
 workloads; the fourth is a near tie whose repeats overlap ($1.147\times$ against $1.153\times$ for the
 4-bit draft at $B=32$). Figure~\ref{fig:regimes}b shows the corresponding gain from sparse attention, which increases from
@@ -320,10 +320,10 @@ Sparse attention & 4 & 4.74 & 14.12 & 56.5 & 19.3 & 7.2 & 83.1 & 0.96 \\
 \end{tabular}
 \end{table}
 
-Table~\ref{tab:budget} gives the terms of Equation~\ref{eq:speedup} for the workload with the highest
-speedup. A round of the combined draft commits 6.86 tokens in 79.3\,ms, for which the target requires
-$6.86 \times 16.8 = 115$\,ms. Drafting accounts for 64\% of the round, verification for 25\% and bookkeeping
-for 11\%. Verification and bookkeeping together take 28.7\,ms, or 1.7 decoding steps of the target, and a
+Table~\ref{tab:budget} gives the terms of Equation~\ref{eq:speedup} for the instrumented workload with the
+highest speedup. A round of the combined draft commits 6.86 tokens in 79.3\,ms, for which the target requires
+$6.86 \times 16.8 = 115$\,ms. Drafting accounts for 64\% of the round, verification for 25\% and the
+remainder for 11\%. Verification and the remainder together take 28.7\,ms, or 1.7 decoding steps of the target, and a
 draft step costs 43\% of a decoding step. With sparse attention alone a draft step costs 84\% of a decoding
 step; a round then takes 17.5\,ms per committed token, more than the 16.8\,ms of the target.
 
@@ -335,7 +335,7 @@ step; a round then takes 17.5\,ms per committed token, more than the 16.8\,ms of
   \includegraphics[width=\linewidth]{fig_accuracy.pdf}
   \caption{(a) Outcome of the graded answers of the target for each answer length limit, at the largest batch
   size measured for that limit (above the bars); markers show the accuracy of each draft in the same workload.
-  Accuracy is determined by truncation. (b) Accuracy of each draft minus accuracy of the target for all
+  For $L \le 8{,}192$ accuracy is limited by truncation. (b) Accuracy of each draft minus accuracy of the target for all
   workloads with $L \ge 4{,}096$. Markers are means over draft lengths and repeats, bars span the individual
   runs, and the band is $\pm 1$ binomial standard error of one run of the target.}
   \label{fig:accuracy}
@@ -370,8 +370,8 @@ the engine. It improved throughput by 0.4\% over the best fixed draft, and an or
 
 For Qwen3-1.7B we measured the two quantized drafts at $(B, L) = (8, 8192)$, $(8, 16384)$ and $(16, 8192)$.
 The 4-bit draft is slower than the target ($0.87$--$0.95\times$), and the combined draft is faster
-($1.04$--$1.15\times$ at its better draft length). The smaller model has fewer weights to read, which reduces
-the saving from quantization relative to the fixed costs of a round.
+($1.04$--$1.15\times$ at its better draft length). This is consistent with a smaller saving from quantization when the model has fewer weights to read, but
+we did not time the components of the step for this model.
 
 \section{Discussion}
 \label{sec:discussion}
@@ -380,30 +380,28 @@ the saving from quantization relative to the fixed costs of a round.
 \label{sec:memory}
 
 For Qwen3-8B, the 16-bit weights and the packed 4-bit weights are both resident, and the remaining memory of
-the 40\,GB GPU holds a KV cache of about 65{,}000 tokens. The largest workloads that fit have
-$B \times L = 65{,}536$: $(16, 4096)$, $(8, 8192)$ and $(4, 16384)$. The limit also depends on the prompts
-and on reserved slots: $(32, 2048)$ has the same product and failed the capacity check of the engine, which
-required about 73{,}700 cache pages for 72{,}654 available. This constraint affects the results in three
-ways.
+the 40\,GB GPU is allocated to a KV cache of 72{,}654 pages, which must hold the prompts, the answers and
+reserved slots. The largest workloads that were run have $B \times L = 65{,}536$: $(16, 4096)$, $(8, 8192)$
+and $(4, 16384)$. The workload $(32, 2048)$ has the same product and failed the capacity check of the
+engine, which required about 73{,}700 pages. This constraint affects the results in three ways.
 
-First, it bounds the contribution of sparse attention, which reduces only the cost of reading the cache.
-Averaged over a run, the batch holds between 2{,}500 and 31{,}000 tokens, and the step time of the target
-lies between 14.1 and 17.4\,ms in all 15 workloads. The step time thus changes by less than a quarter while
-the number of cached tokens changes by a factor of twelve, which indicates that the cache is a small part of
-the step, although we did not measure its share directly. SparseSpec targets the opposite regime: for the
-same model on an H100 with $B = 128$ and outputs of 8{,}192 tokens, its authors report that loading the
-cache takes 21\,ms per step, more than 70\% of the latency, and obtain up to $2.13\times$ over vLLM with
-batch sizes up to 256~\cite{zhao2025sparsespec}. This product $B \times L$ is 16 times our largest. In
-Figure~\ref{fig:regimes}b the gain from sparse attention is largest at the largest workloads that fit.
+First, it limits the workloads in which sparse attention, which reduces only the cost of reading the cache,
+can contribute. Averaged over a run, the batch holds between 2{,}500 and 31{,}000 tokens, and the step time
+of the target lies between 14.1 and 17.4\,ms in all 15 workloads. These observations are consistent with a
+cache that is a small part of the decoding step, but they do not isolate its share, since batch size and
+context vary together. SparseSpec was evaluated in a different regime: for the same model on an H100 with
+$B = 128$ and outputs of 8{,}192 tokens, its authors report that loading the cache takes 21\,ms per step,
+more than 70\% of the latency, and obtain up to $2.13\times$ over vLLM with batch sizes up to
+256~\cite{zhao2025sparsespec}. This product $B \times L$ is 16 times our largest. In
+Figure~\ref{fig:regimes}b the gain from sparse attention is largest at the largest workloads that were run.
 
 Second, a large batch can only be run with a short answer limit. The speedup of $1.15\times$ at $B = 32$ is
-measured with $L = 1{,}024$ and a mean context of about 600 tokens, where the cache is smallest and no answer
-terminates. The speedups at $B \ge 16$ therefore describe truncated generation.
+measured with $L = 1{,}024$, a mean context of about 600 tokens per sequence, and no answer that terminates.
+The speedups at $B \ge 16$ are therefore dominated by truncated generation.
 
-Third, the low accuracy at large batch sizes is a consequence of truncation. Most answers terminate only
-for $L \ge 8{,}192$, which fits for $B \le 8$. The accuracy of a workload is set by the number of tokens the
-GPU can hold, and we observe no effect of the batch size or of the draft at fixed $L$
-(Section~\ref{sec:res-accuracy}).
+Third, the low accuracy at large batch sizes follows mainly from truncation. Most answers terminate only
+for $L \ge 8{,}192$, which fits for $B \le 8$. At fixed $L$ we detect no systematic effect of the batch size
+or of the draft at this sample size (Section~\ref{sec:res-accuracy}).
 
 \subsection{Limitations}
 \label{sec:limitations}
@@ -411,11 +409,13 @@ GPU can hold, and we observe no effect of the batch size or of the draft at fixe
 The evaluation covers one GPU, two models of one family and 30 problems of one task. Speedups are means of
 two repeats and carry no confidence interval. Throughput counts all output tokens, including those of the
 ungraded requests that refill the batch, and is not a measure of time per correct answer. The exactness of
-the implementation is verified against plain decoding in the same engine. Two comparisons with token-by-token
-decoding in other software failed for all settings, including the target without drafting, and could not
-distinguish a drafting error from 16-bit rounding. The controller of Section~\ref{sec:res-adaptive} was
-evaluated on an earlier revision of the engine. The baseline is plain decoding in the same engine; we did
-not compare with other serving systems.
+the implementation is verified on audited states against plain decoding in the same engine, in calls of the
+same shape. Two comparisons with token-by-token decoding in other software failed for all settings,
+including the target without drafting; 16-bit rounding contributes to these failures, but not every cause
+was isolated. The controller of Section~\ref{sec:res-adaptive} was evaluated on an earlier revision of the
+engine. The baseline is plain decoding in the same engine; we did not compare with other serving systems.
+The installation was not replayed on an empty machine: it requires the documented directory layout, code
+specific to the A100, and proofs regenerated for each GPU.
 
 \section{Conclusion}
 \label{sec:conclusion}
@@ -424,10 +424,10 @@ We have presented a self-speculative decoding method in which the draft combines
 attention and the unmodified model verifies every token. On Qwen3-8B and a single 40\,GB GPU it attains up to
 $1.46\times$ the throughput of the model, with every token sampled from the probabilities of the verification
 pass and no detectable change in accuracy. Quantization provides the speedup in all workloads, and sparse
-attention adds to it when the batch holds more than about 32{,}000 tokens. Memory limits the batch to about
-65{,}000 tokens, which keeps the KV cache small and truncates the answers of large batches. Evaluating the
-method on a GPU with more memory, where the cache is a larger part of the decoding step, is the natural
-continuation of this work.
+attention adds to it when the product of batch size and answer length reaches about 32{,}000 tokens. Memory
+limits this product to about 65{,}000 tokens, so that the KV cache remains small and the answers of large
+batches are truncated. Whether the contribution of sparse attention grows with larger workloads remains to be
+measured on a GPU with more memory.
 
 \section*{Code Availability}
 
